@@ -1,0 +1,47 @@
+# GPX Ride
+
+Android-App ab Android 12 für eigene Indoor-Routen mit dem Wahoo KICKR CORE 2 und den Schaltknöpfen des Zwift Ride. Die App zeigt die Strecke auf OpenStreetMap, die virtuelle Position, das Höhenprofil, Watt, Trittfrequenz, Tempo, Steigung, Restdistanz, Gang und Puls. Die Variante mit Beispielstrecke kann zusätzlich eine Fahrt mit simulierten Fahrdaten anzeigen.
+
+## Eine Strecke fahren
+
+1. **GPX-Ride.apk** auf dem Android-Gerät installieren. Über **GPX öffnen** einen Export mit Höhenpunkten auswählen. Die App übernimmt GPX-Tracks und -Routen über den Android-Dateidialog.
+2. Über das Menü **☰** die **Einstellungen** öffnen. Unter **Fahrprofil** das Gesamtgewicht von Fahrer und virtuellem Fahrrad eintragen und speichern. Vorgabe sind 85 kg.
+3. Unter **Bluetooth** den Trainer aufwecken, suchen und verbinden. Danach beide Lenkerseiten aufwecken und bei **Zwift Ride** auf **Suchen** tippen. Einen Bluetooth-Pulsmesser kannst du in derselben Liste verbinden. Einen Brust- oder Armgurt dafür anlegen. Bei einer Sportuhr zuerst die Bluetooth-Pulsübertragung aktivieren. Andere Apps mit Trainersteuerung schließen.
+4. **Fahrt starten**. Die linken Schaltknöpfe schalten leichter, die rechten härter. Die Tasten am Bildschirm lösen denselben Gangwechsel aus.
+
+Komoot-Strecken werden als GPX-Datei importiert. Komoot verlangt für den Export eine freigeschaltete Startregion. Importierte GPX-Dateien werden lokal in der **Tourenbibliothek** gespeichert. Über **Touren** kannst du sie erneut öffnen und als Favoriten markieren.
+
+Bei Strecken mit Höhendaten zeigt das Höhenprofil den nächsten Anstieg mit Entfernung, Länge und durchschnittlicher Steigung. **1 km** zeigt den nächsten Kilometer ab der aktuellen Position. GPX-Dateien ohne Höhenwerte lassen sich mit flachem Profil abfahren.
+
+Bei einer erneut gefahrenen Tour zeigt ein violetter Punkt auf der Karte die Position der letzten abgeschlossenen Fahrt zur gleichen Fahrzeit. Im Ziel werden Fahrzeit, Durchschnittsleistung und durchschnittlicher Puls verglichen. Die Tour und ihre letzte abgeschlossene Fahrt bleiben lokal gespeichert. Die Hintergrundkarte lädt sichtbare Kartenkacheln über das Internet.
+
+Bei einem Zwift Ride V2 ab Firmware 1.3 kann es nötig sein, die Lenkerknöpfe zuerst in der Zwift-App zu verbinden. Danach Zwift schließen und erneut in GPX Ride suchen. [BikeControl – Hinweise zum Zwift Ride V2](https://bikecontrol.app/blog/zwift-click-v2-with-other-trainer-apps/)
+
+## Entwickeln und prüfen
+
+Neue Funktionen sammeln und im Dummy-Emulator prüfen. Ein neues Handy-Release mit **GPX-Ride.apk** und erhöhter Versionsnummer erst erstellen, wenn der Projektbesitzer es ausdrücklich beauftragt.
+
+Unter Windows startet dieses Kommando die Test-App im Android-Emulator. Es baut den aktuellen Stand, übernimmt die Installation im Emulator und öffnet die App. Nach einer Änderung denselben Befehl erneut ausführen.
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\run-dummy.ps1
+```
+
+In **GPX Ride Dummy** kann die Beispielstrecke oder eine beliebige GPX-Datei als Testfahrt gestartet werden. Fahrdaten, Puls und Gangwechsel sind simuliert. Mit **-Gpx** kann das Skript eine Datei in den Emulatorordner **Downloads / GPX-Ride** kopieren. **-Avd** wählt ein bestimmtes virtuelles Gerät.
+
+- Die Android-Studio-Variante **dummyDebug** verwendet die eigene App-ID **de.gpxride.dummy** und eigene Einstellungen.
+- Das Projektverzeichnis in Android Studio öffnen. Für Gradle sind JDK 17, Gradle 8.13 und Android SDK 36 vorgesehen. Die Variante **trainerDebug** startet mit der GPX-Auswahl. **demoDebug** enthält die Beispielstrecke.
+- Unter Windows erzeugt **build-apk.ps1 -TrainerOnly** mit JDK 17 sowie SDK-Plattform und Build Tools 36.0.0 die signierte **build/GPX-Ride.apk**. **build-apk.ps1** erzeugt die Variante mit Beispielstrecke unter **build/GPX-Ride-debug.apk**. Beide verwenden dieselbe App-ID und denselben lokalen Debug-Schlüssel. Das Skript nutzt die Umgebungsvariablen ANDROID_HOME und JAVA_HOME.
+- **checks/run.ps1** prüft GPX-Import, virtuelle Fahrphysik und BLE-Nutzdaten auf dem JDK.
+- Android-Emulatorprüfung auf API 36 mit GPX-Dateiauswahl, 6-%-Profil, OpenStreetMap, Demo und Hoch-/Querformat. Pulskopplung, Live-Anzeige und Verwerfen veralteter Messwerte sind mit einem simulierten Bluetooth-Pulsmesser geprüft.
+
+## Schnittstellen
+
+Auf Geräten mit dem Zwift-Trainerdienst überträgt die App die Steigung und das virtuelle Übersetzungsverhältnis getrennt. Wenn der Trainer ausschließlich FTMS anbietet, berechnet sie den Widerstand aus Streckensteigung und Gang. In beiden Fällen zeigt die App die Steigung aus dem GPX-Profil. Fehlende Trainerdaten pausieren eine laufende Fahrt.
+
+- [Bluetooth SIG – Fitness Machine Service](https://www.bluetooth.com/specifications/specs/fitness-machine-service-1-0-1/)
+- [Bluetooth SIG – Heart Rate Service](https://www.bluetooth.com/specifications/specs/heart-rate-service-1-0/)
+- [Zwift Ride – Bluetooth-Protokoll](https://www.makinolo.com/blog/2024/07/26/zwift-ride-protocol/)
+- [Zwift-Trainer – Bluetooth-Protokoll](https://www.makinolo.com/blog/2024/10/20/zwift-trainer-protocol/)
+- [OpenStreetMap – Kartenkacheln](https://operations.osmfoundation.org/policies/tiles/)
+

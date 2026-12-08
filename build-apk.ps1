@@ -1,0 +1,79 @@
+# Build with the installed Android SDK and JDK 17. Gradle is optional.
+param([switch] $TrainerOnly, [switch] $Dummy)
+
+$ErrorActionPreference = 'Stop'
+Set-Location -LiteralPath $PSScriptRoot
+
+if ($TrainerOnly -and $Dummy) { throw 'Choose either -TrainerOnly or -Dummy.' }
+
+function Invoke-Tool {
+    param([string] $Program, [string[]] $ToolArgs)
+    & $Program @ToolArgs
+    if ($LASTEXITCODE -ne 0) { throw "$Program exited with code $LASTEXITCODE" }
+}
+
+if (!$env:ANDROID_HOME -or !$env:JAVA_HOME) {
+    throw 'Set ANDROID_HOME and JAVA_HOME to the Android SDK and JDK 17.'
+}
+$sdkTools = Join-Path $env:ANDROID_HOME 'build-tools/36.0.0'
+$androidJar = Join-Path $env:ANDROID_HOME 'platforms/android-36/android.jar'
+$source = Join-Path $PSScriptRoot 'app/src/main'
+$buildDir = Join-Path $PSScriptRoot 'build'
+$work = Join-Path $buildDir ([Guid]::NewGuid().ToString('N'))
+$classes = Join-Path $work 'classes'
+$dex = Join-Path $work 'dex'
+[IO.Directory]::CreateDirectory($classes) | Out-Null
+[IO.Directory]::CreateDirectory($dex) | Out-Null
+
+try {
+    $java = Join-Path $env:JAVA_HOME 'bin/javac.exe'
+    $jar = Join-Path $env:JAVA_HOME 'bin/jar.exe'
+    $keytool = Join-Path $env:JAVA_HOME 'bin/keytool.exe'
+    $aapt = Join-Path $sdkTools 'aapt2.exe'
+    $resources = Join-Path $work 'resources.zip'
+    $unaligned = Join-Path $work 'unaligned.apk'
+    $aligned = Join-Path $work 'aligned.apk'
+    $signed = Join-Path $work 'signed.apk'
+    $manifestPath = Join-Path $work 'AndroidManifest.xml'
+    $keystore = Join-Path $buildDir 'debug.keystore'
+    $applicationId = if ($Dummy) { 'de.gpxride.dummy' } else { 'de.gpxride' }
+    $appLabel = if ($Dummy) { 'GPX Ride Dummy' } else { 'GPX Ride' }
+    $outputName = if ($TrainerOnly) { 'GPX-Ride.apk' }
+        elseif ($Dummy) { 'GPX-Ride-dummy.apk' }
+        else { 'GPX-Ride-debug.apk' }
+    $output = Join-Path $buildDir $outputName
+
+    $sources = Get-ChildItem (Join-Path $source 'java') -Recurse -Filter '*.java' | ForEach-Object FullName
+    Invoke-Tool $java (@('-encoding', 'UTF-8', '-source', '17', '-target', '17', '-classpath', $androidJar, '-d', $classes) + $sources)
+    $classesJar = Join-Path $work 'classes.jar'
+    Invoke-Tool $jar @('--create', '--file', $classesJar, '-C', $classes, '.')
+    Invoke-Tool (Join-Path $sdkTools 'd8.bat') @('--min-api', '31', '--lib', $androidJar, '--output', $dex, $classesJar)
+    Invoke-Tool $aapt @('compile', '--dir', (Join-Path $source 'res'), '-o', $resources)
+    $manifest = [xml](Get-Content -Raw -LiteralPath (Join-Path $source 'AndroidManifest.xml'))
+    $manifest.DocumentElement.SetAttribute('package', $applicationId)
+    [void] $manifest.manifest.application.SetAttribute('label', 'http://schemas.android.com/apk/res/android', $appLabel)
+    $manifest.Save($manifestPath)
+    $linkOptions = @('link', '--manifest', $manifestPath, '-I', $androidJar,
+        '--version-code', '4', '--version-name', '0.1.3', '-o', $unaligned)
+    if (!$TrainerOnly) { $linkOptions += @('-A', (Join-Path $PSScriptRoot 'app/src/demo/assets')) }
+    Invoke-Tool $aapt ($linkOptions + $resources)
+    Invoke-Tool $jar @('--update', '--file', $unaligned, '-C', $dex, 'classes.dex')
+    Invoke-Tool (Join-Path $sdkTools 'zipalign.exe') @('-f', '4', $unaligned, $aligned)
+
+    if (!(Test-Path -LiteralPath $keystore)) {
+        Invoke-Tool $keytool @('-genkeypair', '-keystore', $keystore, '-alias', 'androiddebugkey',
+            '-storepass', 'android', '-keypass', 'android', '-keyalg', 'RSA', '-keysize', '2048',
+            '-validity', '10000', '-dname', 'CN=Android Debug,O=Android,C=US')
+    }
+    Invoke-Tool (Join-Path $sdkTools 'apksigner.bat') @('sign', '--ks', $keystore,
+        '--ks-pass', 'pass:android', '--key-pass', 'pass:android', '--out', $signed, $aligned)
+    Invoke-Tool (Join-Path $sdkTools 'apksigner.bat') @('verify', $signed)
+    Copy-Item -LiteralPath $signed -Destination $output -Force
+    Write-Output $output
+} finally {
+    $resolvedWork = (Resolve-Path -LiteralPath $work).Path
+    $resolvedBuild = (Resolve-Path -LiteralPath $buildDir).Path
+    if ((Split-Path -Parent $resolvedWork) -eq $resolvedBuild) {
+        Remove-Item -LiteralPath $resolvedWork -Recurse -Force
+    }
+}

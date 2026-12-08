@@ -1,0 +1,41 @@
+plugins {
+    id 'com.android.application' version '8.13.2'
+}
+
+android {
+    namespace 'de.gpxride'
+    compileSdk 36
+
+    defaultConfig {
+        applicationId 'de.gpxride'
+        minSdk 31
+        targetSdk 36
+        versionCode 4
+        versionName '0.1.3'
+        manifestPlaceholders = [appLabel: 'GPX Ride']
+    }
+
+    flavorDimensions 'edition'
+    productFlavors {
+        trainer {
+            dimension 'edition'
+        }
+        demo {
+            dimension 'edition'
+        }
+        dummy {
+            dimension 'edition'
+            applicationIdSuffix '.dummy'
+            manifestPlaceholders = [appLabel: 'GPX Ride Dummy']
+        }
+    }
+
+    sourceSets {
+        dummy.assets.srcDir 'src/demo/assets'
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}

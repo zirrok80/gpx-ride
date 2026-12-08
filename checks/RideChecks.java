@@ -1,0 +1,125 @@
+package de.gpxride;
+
+import java.io.ByteArrayInputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
+import java.util.HexFormat;
+
+public final class RideChecks {
+    public static void main(String[] args) throws Exception {
+        Route climb = route("""
+            <gpx xmlns="http://www.topografix.com/GPX/1/1">
+            <metadata><name>Metadaten</name></metadata>
+            <trk><name>Steigungstest</name><trkseg>
+            <trkpt lat="0" lon="0"><ele>100</ele></trkpt>
+            <trkpt lat=".001" lon="0"/>
+            <trkpt lat=".002" lon="0"><ele>114</ele></trkpt>
+            </trkseg></trk></gpx>
+            """);
+        require(climb.name.equals("Steigungstest"), "track name");
+        require(climb.hasElevation && Math.abs(climb.climb - 14) < 0.01, "ascent");
+        require(Math.abs(climb.at(climb.length / 2).elevation() - 107) < 0.01, "elevation interpolation");
+        require(Math.abs(climb.grade(100) - 6.3) < 0.1, "grade depends on distance");
+        require(climb.climbs.size() == 1 && climb.nextClimb(50).averageGrade() > 6, "climb forecast");
+        require(climb.nextClimb(climb.length) == null, "completed climbs are not forecast");
+        Route upcoming = route("""
+            <gpx><rte>
+            <rtept lat="0" lon="0"><ele>100</ele></rtept>
+            <rtept lat=".003" lon="0"><ele>100</ele></rtept>
+            <rtept lat=".006" lon="0"><ele>125</ele></rtept>
+            <rtept lat=".009" lon="0"><ele>125</ele></rtept>
+            </rte></gpx>
+            """);
+        Route.Climb firstClimb = upcoming.nextClimb(0);
+        require(firstClimb != null && firstClimb.start() > 280 && firstClimb.start() < 370,
+            "approach to an upcoming climb");
+        require(upcoming.nextClimb(500) == firstClimb && upcoming.nextClimb(800) == null,
+            "climb is shown while riding it and cleared afterwards");
+
+        Route flat = route("""
+            <gpx><rte><name>Flach</name>
+            <rtept lat="0" lon="0"/><rtept lat="0" lon="0.001"/>
+            </rte></gpx>
+            """);
+        require(!flat.hasElevation && flat.grade(50) == 0, "missing elevation");
+        require(flat.climbs.isEmpty(), "no climbs without elevation");
+        try {
+            route("<!DOCTYPE gpx [<!ENTITY x 'test'>]><gpx>&x;</gpx>");
+            throw new AssertionError("DOCTYPE accepted");
+        } catch (org.xml.sax.SAXException expected) {
+            // Expected for untrusted XML.
+        }
+
+        Route gap = route("""
+            <gpx><trk><trkseg>
+            <trkpt lat="0" lon="0"><ele>100</ele></trkpt><trkpt lat="0" lon=".001"><ele>100</ele></trkpt>
+            </trkseg><trkseg>
+            <trkpt lat="1" lon="1"><ele>500</ele></trkpt><trkpt lat="1" lon="1.001"><ele>500</ele></trkpt>
+            </trkseg></trk></gpx>
+            """);
+        require(gap.length < 230 && gap.climb == 0 && gap.grade(gap.length / 2) == 0, "track segment gap");
+        require(gap.climbs.isEmpty(), "track segment gap is not a climb");
+
+        BikeProtocol.ShiftButtons buttons = new BikeProtocol.ShiftButtons();
+        require(buttons.update(hex("2308fffbffff0f12180a04080010000a04080110000a04080210000a0408031000")) == -1, "left paddle");
+        require(buttons.update(hex("2308fffbffff0f")) == 0, "held paddle");
+        require(buttons.update(hex("2308ffffffff0f")) == 0, "release");
+        require(buttons.update(hex("2308ffbfffff0f")) == 1, "right paddle");
+        require(buttons.update(hex("2308ff80")) == 0, "truncated controller packet");
+
+        BikeProtocol.Metrics ftms = BikeProtocol.ftmsMetrics(hex("4400e803b000ed00"), new BikeProtocol.Metrics(0, 0));
+        require(ftms != null && ftms.watts() == 237 && ftms.cadence() == 88, "FTMS instant metrics");
+        require(BikeProtocol.ftmsMetrics(hex("4400e803b0"), ftms) == null, "truncated FTMS packet");
+        require(BikeProtocol.heartRate(hex("0095")) == 149, "8-bit heart-rate measurement");
+        require(BikeProtocol.heartRate(hex("070201")) == 258, "16-bit heart-rate measurement");
+        require(BikeProtocol.heartRate(hex("16952a03")) == 149, "heart rate with skin contact and an RR interval");
+        require(BikeProtocol.heartRate(hex("0495")) == 0, "sensor without skin contact");
+        require(BikeProtocol.heartRate(hex("0000")) == 0, "sensor reports no pulse");
+        require(BikeProtocol.heartRate(hex("0195")) == null, "truncated 16-bit heart-rate packet");
+        require(BikeProtocol.heartRate(hex("00")) == null, "heart-rate packet without measurement");
+        BikeProtocol.Metrics zwift = BikeProtocol.zwiftMetrics(hex("0308be01105018bd06200028e2ba01308beb01"));
+        require(zwift != null && zwift.watts() == 190 && zwift.cadence() == 80, "Zwift instant metrics");
+        require(Arrays.equals(BikeProtocol.ftmsGrade(-5), hex("1100000cfe2822")), "FTMS signed slope bytes");
+        require(Arrays.equals(BikeProtocol.simulation(6), hex("04220b080010b00918ec27209003")), "Zwift positive slope bytes");
+        require(Arrays.equals(BikeProtocol.simulation(-6), hex("04220b080010af0918ec27209003")), "Zwift negative slope bytes");
+        require(!Arrays.equals(BikeProtocol.physical(11, 85), BikeProtocol.physical(12, 85)), "gear command changes ratio");
+        require(RidePhysics.ftmsGrade(6, 9) < 6 && RidePhysics.ftmsGrade(6, 13) > 6, "gear both ways");
+
+        var uphill = new RidePhysics();
+        var level = new RidePhysics();
+        double up = 0, even = 0;
+        for (int i = 0; i < 80; i++) {
+            up = uphill.advance(0.2, 200, 6, 85);
+            even = level.advance(0.2, 200, 0, 85);
+        }
+        require(up > 0 && even > up, "different speed for the same power");
+
+        RideRecording recording = new RideRecording();
+        recording.update(1_000, 1_000, 4, 160, 120);
+        recording.update(2_000, 1_000, 10, 0, 0);
+        recording.update(3_000, 1_000, 14, null, 130);
+        RideRecording.Result result = recording.finish(3_000, 14);
+        require(result.watts() == 80 && result.pulse() == 125, "weighted averages skip missing measurements");
+        require(result.distanceAt(1_500) == 7 && result.distanceAt(10_000) == 14, "comparison replay interpolation");
+        RideRecording.Result restored = RideRecording.Result.fromTrace(3_000, 80, 125, result.trace());
+        require(result.equals(restored), "comparison replay round trip");
+        require(RideRecording.Result.fromTrace(3_000, 80, 125, new byte[17]) == null, "invalid replay is ignored");
+
+        RideRecording longRide = new RideRecording();
+        for (int i = 1; i <= 20_000; i++) longRide.update(i * 1_000L, 1_000, i * 5, 120, 0);
+        RideRecording.Result longResult = longRide.finish(20_000_000L, 100_000);
+        require(longResult.samples().size() <= 4_097 && longResult.distanceAt(15_000_000L) == 75_000,
+            "long ride stays bounded and can be replayed");
+        System.out.println("GPX, Anstiege, Fahrphysik, Fahrtvergleich und BLE-Pakete geprüft.");
+    }
+
+    private static Route route(String xml) throws Exception {
+        return Route.read(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)), "Fallback");
+    }
+
+    private static byte[] hex(String value) { return HexFormat.of().parseHex(value); }
+
+    private static void require(boolean result, String check) {
+        if (!result) throw new AssertionError(check);
+    }
+}
