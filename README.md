@@ -4,10 +4,10 @@ Android-App ab Android 12 für eigene Indoor-Routen mit dem Wahoo KICKR CORE 2 u
 
 ## Eine Strecke fahren
 
-1. **GPX-Ride.apk** auf dem Android-Gerät installieren. Über **GPX öffnen** einen Export mit Höhenpunkten auswählen. Die App übernimmt GPX-Tracks und -Routen über den Android-Dateidialog.
+1. **GPX-Ride.apk** auf dem Android-Gerät installieren. Über **GPX öffnen** in der leeren Karte oder im Menü **☰** einen Export mit Höhenpunkten auswählen. Die App übernimmt GPX-Tracks und -Routen über den Android-Dateidialog.
 2. Über das Menü **☰** die **Einstellungen** öffnen. Unter **Fahrprofil** das Gesamtgewicht von Fahrer und virtuellem Fahrrad eintragen und speichern. Vorgabe sind 85 kg.
 3. Unter **Bluetooth** den Trainer aufwecken, suchen und verbinden. Danach beide Lenkerseiten aufwecken und bei **Zwift Ride** auf **Suchen** tippen. Einen Bluetooth-Pulsmesser kannst du in derselben Liste verbinden. Einen Brust- oder Armgurt dafür anlegen. Bei einer Sportuhr zuerst die Bluetooth-Pulsübertragung aktivieren. Andere Apps mit Trainersteuerung schließen.
-4. **Fahrt starten**. Die linken Schaltknöpfe schalten leichter, die rechten härter. Die Tasten am Bildschirm lösen denselben Gangwechsel aus.
+4. Die Fahrt über **▶** unten links in der Karte starten oder fortsetzen. Während der Fahrt kannst du dort mit **⏸** pausieren. Die linken Schaltknöpfe am Lenker schalten leichter, die rechten härter.
 
 Komoot-Strecken werden als GPX-Datei importiert. Komoot verlangt für den Export eine freigeschaltete Startregion. Importierte GPX-Dateien werden lokal in der **Tourenbibliothek** gespeichert. Über **Touren** kannst du sie erneut öffnen und als Favoriten markieren.
 
@@ -15,7 +15,9 @@ Bei Strecken mit Höhendaten zeigt das Höhenprofil den nächsten Anstieg mit En
 
 Unter **Einstellungen → Anzeige → Herzfrequenzbereiche** kannst du aus Maximal- und Ruhepuls fünf Pulsbereiche berechnen und die vier Untergrenzen anpassen. Nach dem Speichern zeigt die Pulszahl während der Fahrt die Farbe des aktuellen Bereichs. Mit **Bereiche zurücksetzen** kehrt die Pulsanzeige zur Standardfarbe zurück.
 
-Bei einer erneut gefahrenen Tour zeigt ein violetter Punkt auf der Karte die Position der letzten abgeschlossenen Fahrt zur gleichen Fahrzeit. Unter **Einstellungen → Anzeige** lässt sich der Geist ausblenden. Im Ziel werden Fahrzeit, Durchschnittsleistung und durchschnittlicher Puls verglichen. Die Tour und ihre letzte abgeschlossene Fahrt bleiben lokal gespeichert. Die Hintergrundkarte lädt sichtbare Kartenkacheln über das Internet.
+Im Ziel siehst du die Fahrtstatistik und wählst **Speichern** oder **Löschen**. Bei **☰ → Fahrt beenden** oder beim Wechsel zu einer anderen GPX-Strecke kannst du die Abfrage zusätzlich abbrechen und die bisherige Fahrt fortsetzen. Unter **☰ → Gespeicherte Fahrten** findest du die gespeicherten Fahrten der geöffneten Strecke, einschließlich Teilfahrten.
+
+Bei einer erneut gefahrenen Tour zeigt ein violetter Punkt auf der Karte die Position der letzten gespeicherten Fahrt an, die das Ziel erreicht hat. Unter **Einstellungen → Anzeige** lässt sich der Geist ausblenden. Im Ziel werden Fahrzeit, Durchschnittsleistung und durchschnittlicher Puls verglichen. Die Hintergrundkarte lädt sichtbare Kartenkacheln über das Internet.
 
 Bei einem Zwift Ride V2 ab Firmware 1.3 kann es nötig sein, die Lenkerknöpfe zuerst in der Zwift-App zu verbinden. Danach Zwift schließen und erneut in GPX Ride suchen. [BikeControl – Hinweise zum Zwift Ride V2](https://bikecontrol.app/blog/zwift-click-v2-with-other-trainer-apps/)
 

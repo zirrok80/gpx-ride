@@ -18,9 +18,13 @@ import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
 import android.content.res.Configuration;
+import android.graphics.Path;
 import android.graphics.Typeface;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
+import android.graphics.drawable.ShapeDrawable;
+import android.graphics.drawable.shapes.PathShape;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -57,6 +61,7 @@ import java.util.EnumMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -77,15 +82,15 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
     private RouteLibrary library;
     private SharedPreferences prefs;
     private LinearLayout ridePage, settingsPage, libraryPage, libraryRows, visibleSubpage, body, mapColumn, dataColumn;
-    private LinearLayout toolbar, heading, routeBar;
     private ScrollView landscapeData, settingsScroll, libraryScroll;
     private RouteMap map;
     private ElevationView elevation;
     private View mapReadout, mapControls, mapCredits, mapEmpty;
     private TextView title, summary, positionLabel, routeMetrics, notice, profileInfo, climbInfo;
-    private Button settingsButton, settingsDemo;
+    private Button settingsButton, settingsDemo, settingsFinish, settingsHistory;
     private EditText massInput;
-    private Button mainAction, gearDown, gearUp;
+    private Button mainAction;
+    private Drawable playIcon, pauseIcon;
     private Button profileZoom;
     private TextView powerValue, cadenceValue, speedValue, gearValue, averagePowerValue, energyValue;
     private TextView heartRateValue;
@@ -110,6 +115,8 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
     private int gear = RidePhysics.DEFAULT_GEAR;
     private int livePulse;
     private RideRecording.Result referenceRide, finishedRide;
+    private boolean rideSaved;
+    private AlertDialog rideDecision;
     private String trainerStatus = "Nicht verbunden";
     private String controllerStatus = "Nicht verbunden";
     private String heartRateStatus = "Nicht verbunden";
@@ -151,27 +158,22 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         ridePage = column();
         root.addView(ridePage, new FrameLayout.LayoutParams(-1, -1));
 
-        toolbar = column();
-        ridePage.addView(toolbar);
-        heading = row();
-        heading.setGravity(Gravity.CENTER_VERTICAL);
-        heading.addView(text("GPX Ride", 24, INK, true), weight(1));
-        heading.addView(button("Touren", false, view -> showLibrary()), new LinearLayout.LayoutParams(dp(82), dp(44)));
-        settingsButton = button("☰", false, view -> showSettings());
-        settingsButton.setTextSize(23);
-        settingsButton.setContentDescription("Einstellungen öffnen");
-        heading.addView(settingsButton, start(dp(48), dp(46), 8));
-        routeBar = row();
-        routeBar.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout toolbar = row();
+        toolbar.setGravity(Gravity.CENTER_VERTICAL);
+        ridePage.addView(toolbar, top(-1, dp(48), 0));
         LinearLayout routeName = column();
-        title = text("Strecke laden", 19, INK, true);
+        title = text("", 19, INK, true);
         title.setSingleLine(true);
         title.setEllipsize(android.text.TextUtils.TruncateAt.END);
         summary = text("", 12, DIM, false);
         routeName.addView(title);
         routeName.addView(summary);
-        routeBar.addView(routeName, weight(1));
-        routeBar.addView(button("GPX öffnen", false, v -> chooseGpx()), new LinearLayout.LayoutParams(dp(116), dp(44)));
+        toolbar.addView(routeName, weight(1));
+        toolbar.addView(button("Touren", false, view -> showLibrary()), start(dp(82), dp(44), 8));
+        settingsButton = button("☰", false, view -> showSettings());
+        settingsButton.setTextSize(23);
+        settingsButton.setContentDescription("Einstellungen öffnen");
+        toolbar.addView(settingsButton, start(dp(48), dp(46), 8));
         body = column();
         LinearLayout.LayoutParams bodySize = new LinearLayout.LayoutParams(-1, 0, 1);
         bodySize.topMargin = dp(8);
@@ -241,11 +243,17 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         creditSize.setMargins(0, 0, dp(5), dp(5));
         surface.addView(credits, creditSize);
 
-        TextView empty = text("Eine GPX-Strecke öffnen", 16, DIM, true);
-        empty.setPadding(dp(16), dp(12), dp(16), dp(12));
-        empty.setOnClickListener(v -> chooseGpx());
-        mapEmpty = empty;
-        surface.addView(empty, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
+        mainAction = mapButton("", "Fahrt starten", v -> toggleRide());
+        mainAction.setForegroundGravity(Gravity.CENTER);
+        playIcon = rideActionIcon(false);
+        pauseIcon = rideActionIcon(true);
+        FrameLayout.LayoutParams actionSize = new FrameLayout.LayoutParams(dp(44), dp(44), Gravity.START | Gravity.BOTTOM);
+        actionSize.setMarginStart(dp(10));
+        actionSize.bottomMargin = dp(28);
+        surface.addView(mainAction, actionSize);
+
+        mapEmpty = button("GPX öffnen", true, v -> chooseGpx());
+        surface.addView(mapEmpty, new FrameLayout.LayoutParams(dp(144), dp(46), Gravity.CENTER));
         mapColumn.addView(surface, new LinearLayout.LayoutParams(-1, 0, 1));
     }
 
@@ -269,18 +277,20 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         currentPower.addView(text("W", 14, ACCENT, true), top(-2, -2, 0));
         live.addView(currentPower, weight(1));
 
-        LinearLayout supporting = column();
-        LinearLayout first = row();
-        cadenceValue = addMetric(first, "Trittfrequenz · rpm", INK, 23);
-        speedValue = addMetric(first, "KM/H", INK, 23);
-        supporting.addView(first);
-        LinearLayout second = row();
-        gearValue = addMetric(second, "Gang", INK, 23);
-        heartRateValue = addMetric(second, "Puls · bpm", INK, 23);
-        supporting.addView(second, top(-1, -2, 6));
-        LinearLayout.LayoutParams supportingSize = weight(2);
-        supportingSize.setMarginStart(dp(12));
-        live.addView(supporting, supportingSize);
+        LinearLayout pulse = row();
+        heartRateValue = addMetric(pulse, "Puls", INK, 36);
+        LinearLayout.LayoutParams pulseSize = weight(1);
+        pulseSize.setMarginStart(dp(12));
+        live.addView(pulse, pulseSize);
+
+        LinearLayout pace = column();
+        LinearLayout speedRow = row();
+        speedValue = addMetric(speedRow, "KM/H", INK, 23);
+        pace.addView(speedRow);
+        LinearLayout cadenceRow = row();
+        cadenceValue = addMetric(cadenceRow, "RPM", INK, 23);
+        pace.addView(cadenceRow, top(-1, -2, 6));
+        live.addView(pace, weight(1));
         stats.addView(live);
 
         View divider = new View(this);
@@ -289,6 +299,7 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         LinearLayout totals = row();
         averagePowerValue = addMetric(totals, "Ø Watt", INK, 22);
         energyValue = addMetric(totals, "kJ", INK, 22);
+        gearValue = addMetric(totals, "Gang", INK, 22);
         stats.addView(totals, top(-1, -2, 5));
         dataColumn.addView(stats);
 
@@ -330,27 +341,6 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         notice.setMinHeight(dp(24));
         notice.setGravity(Gravity.CENTER_VERTICAL);
         dataColumn.addView(notice, top(-1, -2, 4));
-
-        LinearLayout controls = row();
-        gearDown = button("−", false, v -> shift(-1));
-        gearDown.setContentDescription("Leichter schalten");
-        controls.addView(gearDown, start(dp(44), -1, 0));
-        gearUp = button("+", false, v -> shift(1));
-        gearUp.setContentDescription("Härter schalten");
-        controls.addView(gearUp, start(dp(44), -1, 5));
-        mainAction = button("Start", true, v -> toggleRide());
-        LinearLayout.LayoutParams actionSize = new LinearLayout.LayoutParams(0, -1, 1);
-        actionSize.setMarginStart(dp(8));
-        controls.addView(mainAction, actionSize);
-        Button reset = button("↺", false, v -> {
-            resetRide();
-            feedback = "";
-            refreshControls();
-            refreshData();
-        });
-        reset.setContentDescription("Fahrt zurücksetzen");
-        controls.addView(reset, start(dp(44), -1, 5));
-        dataColumn.addView(controls, top(-1, dp(48), 3));
     }
 
     private void sizeColumns() {
@@ -360,22 +350,14 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         settingsScroll.setPadding(settingsMargin, dp(14), settingsMargin, dp(8));
         libraryScroll.setPadding(settingsMargin, dp(14), settingsMargin, dp(8));
         heartRateEditor.scroll.setPadding(settingsMargin, dp(14), settingsMargin, dp(8));
-        toolbar.removeAllViews();
-        toolbar.setOrientation(wide ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
         body.removeAllViews();
         landscapeData.removeAllViews();
         body.setOrientation(wide ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
         if (wide) {
-            toolbar.addView(heading, new LinearLayout.LayoutParams(dp(265), dp(48)));
-            LinearLayout.LayoutParams routeSize = new LinearLayout.LayoutParams(0, dp(48), 1);
-            routeSize.setMarginStart(dp(15));
-            toolbar.addView(routeBar, routeSize);
             body.addView(mapColumn, new LinearLayout.LayoutParams(0, -1, 1));
             landscapeData.addView(dataColumn, new FrameLayout.LayoutParams(-1, -2));
             body.addView(landscapeData, start(dp(302), -1, 12));
         } else {
-            toolbar.addView(heading, top(-1, dp(45), 0));
-            toolbar.addView(routeBar, top(-1, dp(54), 5));
             body.addView(mapColumn, new LinearLayout.LayoutParams(-1, 0, 1));
             body.addView(dataColumn, top(-1, -2, 9));
         }
@@ -387,6 +369,7 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
     }
 
     private void chooseGpx() {
+        if (importing) return;
         pauseRide();
         startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*")
             .addCategory(Intent.CATEGORY_OPENABLE), PICK_GPX);
@@ -416,6 +399,10 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
     }
 
     private void loadRoute(RouteLoader loader, boolean fallback) {
+        if (rideDecision != null) {
+            toast("Bitte entscheide zuerst über die aktuelle Fahrt.");
+            return;
+        }
         pauseRide();
         int generation = ++loadGeneration;
         importing = true;
@@ -427,9 +414,15 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
                 RideRecording.Result previous = loadRideReference(found.id());
                 ui.post(() -> {
                     if (generation != loadGeneration) return;
-                    if (found.id() != null) rememberRoute(found.id());
-                    if (visibleSubpage == libraryPage) hideSubpage();
-                    showRoute(found, previous);
+                    importing = false;
+                    feedback = "";
+                    refreshControls();
+                    resolveRideBefore(() -> {
+                        boolean useCurrentRide = Objects.equals(routeId, found.id()) && savedCompleteRide();
+                        if (found.id() != null) rememberRoute(found.id());
+                        while (visibleSubpage != null) hideSubpage();
+                        showRoute(found, useCurrentRide ? finishedRide : previous);
+                    });
                 });
             } catch (Exception e) {
                 android.util.Log.w("GPXRide", "GPX import failed", e);
@@ -447,7 +440,7 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
                         feedback = e instanceof org.xml.sax.SAXException ? "Ungültige oder leere GPX-Strecke."
                             : "GPX-Datei konnte nicht geöffnet werden.";
                         refreshControls();
-                        if (visibleSubpage == libraryPage) toast(feedback);
+                        if (visibleSubpage != null) toast(feedback);
                     }
                 });
             }
@@ -455,7 +448,6 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
     }
 
     private RideRecording.Result loadRideReference(String id) {
-        if (id == null) return null;
         try {
             return library.lastRide(id);
         } catch (RuntimeException e) {
@@ -632,7 +624,17 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         LinearLayout content = column();
         settingsScroll.addView(content);
 
-        LinearLayout profile = settingsCard(content, "Fahrprofil", 0);
+        content.addView(button("GPX öffnen", false, v -> chooseGpx()), top(-1, dp(46), 0));
+        settingsFinish = button("Fahrt beenden", false, v -> {
+            pauseRide();
+            hideSubpage();
+            showRideDecision(true, null);
+        });
+        content.addView(settingsFinish, top(-1, dp(46), 8));
+        settingsHistory = button("Gespeicherte Fahrten", false, v -> showSavedRides());
+        content.addView(settingsHistory, top(-1, dp(46), 8));
+
+        LinearLayout profile = settingsCard(content, "Fahrprofil", 12);
         TextView massTitle = text("Gesamtgewicht", 15, INK, true);
         profile.addView(massTitle, top(-1, -2, 9));
         profile.addView(text("Fahrer und virtuelles Fahrrad zusammen", 13, DIM, false));
@@ -688,10 +690,7 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         }
 
         if (demoAvailable) {
-            settingsDemo = button("Demo-Strecke laden", false, v -> {
-                hideSubpage();
-                openDemo();
-            });
+            settingsDemo = button("Demo-Strecke laden", false, v -> openDemo());
             content.addView(settingsDemo, top(-1, dp(46), 12));
         }
     }
@@ -990,6 +989,9 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
 
     private void refreshSettingsDevices() {
         if (settingsPage.getVisibility() != View.VISIBLE) return;
+        settingsFinish.setVisibility(elapsedMs > 0 && finishedRide == null ? View.VISIBLE : View.GONE);
+        settingsFinish.setEnabled(!importing);
+        settingsHistory.setVisibility(route == null ? View.GONE : View.VISIBLE);
         settingsDevices.forEach((kind, row) -> {
             String status = switch (kind) {
                 case TRAINER -> trainerStatus;
@@ -1139,9 +1141,18 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
             connectOrDisconnect(DeviceKind.TRAINER);
             return;
         }
-        if (distance >= route.length) resetRide();
         boolean switchFromDemo = distance > 0 && demoRide && trainerReady;
-        if (switchFromDemo) resetRide();
+        if (finishedRide != null || switchFromDemo) {
+            resolveRideBefore(() -> {
+                resetRide();
+                startRide();
+            });
+        } else {
+            startRide();
+        }
+    }
+
+    private void startRide() {
         demoRide = dummyMode || !trainerReady;
         if (!demoRide && !bluetooth.start(route.grade(distance), gear, mass)) {
             feedback = "Trainer noch beschäftigt. Bitte kurz warten.";
@@ -1149,14 +1160,6 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
             return;
         }
         feedback = "";
-        if (routeId != null && elapsedMs == 0) {
-            String ridden = routeId;
-            long now = System.currentTimeMillis();
-            fileReader.execute(() -> {
-                try { library.markRidden(ridden, now); }
-                catch (RuntimeException e) { android.util.Log.w("GPXRide", "Could not update last ridden route", e); }
-            });
-        }
         running = true;
         startedAt = SystemClock.elapsedRealtime();
         tickAt = startedAt;
@@ -1212,8 +1215,9 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
 
     private void resetRide() {
         pauseRide();
-        if (finishedRide != null) referenceRide = finishedRide;
+        if (savedCompleteRide()) referenceRide = finishedRide;
         finishedRide = null;
+        rideSaved = false;
         rideRecording = new RideRecording();
         distance = 0;
         speed = 0;
@@ -1224,25 +1228,86 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
     }
 
     private void finishRide() {
-        finishedRide = rideRecording.finish(elapsedMs, route.length);
-        if (routeId != null) {
-            String completedRoute = routeId;
-            RideRecording.Result result = finishedRide;
+        if (route == null || elapsedMs == 0 || finishedRide != null) return;
+        finishedRide = rideRecording.finish(elapsedMs, distance);
+        pauseRide();
+        feedback = distance >= route.length ? "Ziel erreicht" : "Fahrt beendet";
+        refreshControls();
+        refreshData();
+        showRideDecision(false, null);
+    }
+
+    private boolean savedCompleteRide() {
+        return rideSaved && finishedRide != null && distance >= route.length;
+    }
+
+    private void resolveRideBefore(Runnable next) {
+        if (elapsedMs > 0 && !rideSaved) showRideDecision(finishedRide == null, next);
+        else next.run();
+    }
+
+    private void showRideDecision(boolean canCancel, Runnable next) {
+        if (rideDecision != null) return;
+        boolean completed = distance >= route.length;
+        var result = finishedRide == null ? rideRecording.finish(elapsedMs, distance) : finishedRide;
+        Double energy = result.watts() == null ? null : rideRecording.kilojoules();
+        LinearLayout details = rideResultView(result.duration(), distance, result.watts(), result.pulse(),
+            energy, completed ? referenceRide : null);
+        AlertDialog.Builder builder = new AlertDialog.Builder(this).setTitle("Fahrt speichern?")
+            .setView(details)
+            .setCancelable(canCancel)
+            .setPositiveButton("Speichern", null)
+            .setNegativeButton("Löschen", (ignored, which) -> {
+                rideDecision = null;
+                resetRide();
+                feedback = "Fahrt gelöscht";
+                refreshControls();
+                refreshData();
+                if (next != null) next.run();
+            });
+        if (canCancel) builder.setNeutralButton("Abbrechen", null);
+        AlertDialog dialog = builder.create();
+        rideDecision = dialog;
+        dialog.setOnDismissListener(ignored -> {
+            if (rideDecision == dialog) rideDecision = null;
+        });
+        dialog.show();
+        dialog.setCanceledOnTouchOutside(canCancel);
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            setRideDecisionBusy(dialog, canCancel, true);
+            String savedRoute = routeId;
             fileReader.execute(() -> {
                 try {
-                    library.saveRide(completedRoute, result);
-                } catch (RuntimeException e) {
-                    android.util.Log.w("GPXRide", "Could not save ride comparison", e);
+                    library.saveRide(savedRoute, result, completed, energy);
                     ui.post(() -> {
-                        if (!isDestroyed() && finishedRide == result) toast("Fahrt konnte nicht gespeichert werden.");
+                        if (isDestroyed()) return;
+                        finishedRide = result;
+                        rideSaved = true;
+                        feedback = "Fahrt gespeichert";
+                        rideDecision = null;
+                        dialog.dismiss();
+                        refreshControls();
+                        refreshData();
+                        if (next != null) next.run();
+                    });
+                } catch (RuntimeException e) {
+                    android.util.Log.w("GPXRide", "Could not save ride", e);
+                    ui.post(() -> {
+                        if (isDestroyed()) return;
+                        setRideDecisionBusy(dialog, canCancel, false);
+                        toast("Fahrt konnte nicht gespeichert werden.");
                     });
                 }
             });
-        }
-        pauseRide();
-        feedback = "Ziel erreicht";
-        refreshControls();
-        if (visibleSubpage == null) showRideResult();
+        });
+    }
+
+    private void setRideDecisionBusy(AlertDialog dialog, boolean canCancel, boolean busy) {
+        dialog.setCancelable(canCancel && !busy);
+        dialog.setCanceledOnTouchOutside(canCancel && !busy);
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(!busy);
+        dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setEnabled(!busy);
+        if (canCancel) dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setEnabled(!busy);
     }
 
     @Override public void shift(int direction) {
@@ -1324,23 +1389,17 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         mapReadout.setVisibility(mapVisibility);
         mapControls.setVisibility(mapVisibility);
         mapCredits.setVisibility(mapVisibility);
+        mainAction.setVisibility(importing ? View.VISIBLE : mapVisibility);
         profileZoom.setVisibility(route != null && route.hasElevation ? View.VISIBLE : View.GONE);
         elevation.setVisibility(route != null && route.hasElevation ? View.VISIBLE : View.GONE);
         mapEmpty.setVisibility(route == null ? View.VISIBLE : View.GONE);
-        if (running) mainAction.setText("Pause");
-        else if (importing) mainAction.setText("Lädt …");
-        else if (route == null) mainAction.setText("Fahrt starten");
-        else if (route != null && needsTrainer()) mainAction.setText("Trainer verbinden");
-        else if (route != null && distance >= route.length) mainAction.setText("Neu starten");
-        else if (distance > 0 && (!demoRide || !trainerReady)) mainAction.setText("Weiterfahren");
-        else if (dummyMode) mainAction.setText("Testfahrt starten");
-        else mainAction.setText(demoRoute && !trainerReady ? "Demo starten" : "Fahrt starten");
+        mapEmpty.setEnabled(!importing);
+        Drawable icon = running ? pauseIcon : playIcon;
+        mainAction.setForeground(importing ? null : icon);
+        mainAction.setText(importing ? "…" : "");
+        mainAction.setContentDescription(rideActionLabel());
         mainAction.setEnabled(!importing && route != null);
         mainAction.setAlpha(mainAction.isEnabled() ? 1f : .45f);
-        gearDown.setEnabled(gear > RidePhysics.LOW_GEAR);
-        gearUp.setEnabled(gear < RidePhysics.HIGH_GEAR);
-        gearDown.setAlpha(gearDown.isEnabled() ? 1f : .45f);
-        gearUp.setAlpha(gearUp.isEnabled() ? 1f : .45f);
         boolean deviceConnected = trainerReady || controllerReady || heartRateReady;
         settingsButton.setTextColor(deviceConnected ? INK : DIM);
         refreshSettingsDevices();
@@ -1361,6 +1420,17 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
             notice.setText(state);
             notice.setTextColor(DIM);
         }
+    }
+
+    private String rideActionLabel() {
+        if (running) return "Pause";
+        if (importing) return "Lädt …";
+        if (route == null) return "Fahrt starten";
+        if (needsTrainer()) return "Trainer verbinden";
+        if (finishedRide != null) return "Neu starten";
+        if (distance > 0 && (!demoRide || !trainerReady)) return "Weiterfahren";
+        if (dummyMode) return "Testfahrt starten";
+        return demoRoute && !trainerReady ? "Demo starten" : "Fahrt starten";
     }
 
     private boolean needsTrainer() {
@@ -1404,7 +1474,8 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         comparisonRow.setVisibility(View.VISIBLE);
         comparisonResult.setVisibility(finishedRide == null ? View.GONE : View.VISIBLE);
         if (finishedRide != null) {
-            comparisonInfo.setText(referenceRide == null ? "Fahrt abgeschlossen" : timeDifference());
+            if (distance < route.length) comparisonInfo.setText("Fahrt beendet");
+            else comparisonInfo.setText(referenceRide == null ? "Fahrt abgeschlossen" : timeDifference());
             map.comparison(Double.NaN);
         } else if (elapsedMs == 0) {
             comparisonInfo.setText("Letzte Fahrt · " + duration(referenceRide.duration()));
@@ -1428,15 +1499,71 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
 
     private void showRideResult() {
         if (finishedRide == null) return;
+        if (!rideSaved) {
+            showRideDecision(false, null);
+            return;
+        }
+        var comparison = distance >= route.length ? referenceRide : null;
+        Double energy = finishedRide.watts() == null ? null : rideRecording.kilojoules();
+        LinearLayout result = rideResultView(finishedRide.duration(), distance, finishedRide.watts(),
+            finishedRide.pulse(), energy, comparison);
+        new AlertDialog.Builder(this).setTitle(comparison == null ? "Gespeicherte Fahrt" : "Fahrtvergleich")
+            .setView(result).setPositiveButton("Schließen", null).show();
+    }
+
+    private void showSavedRides() {
+        String selectedRoute = routeId;
+        fileReader.execute(() -> {
+            try {
+                var rides = library.savedRides(selectedRoute);
+                ui.post(() -> {
+                    if (isDestroyed() || visibleSubpage != settingsPage || !Objects.equals(selectedRoute, routeId)) return;
+                    if (rides.isEmpty()) {
+                        toast("Für diese Strecke gibt es noch keine gespeicherten Fahrten.");
+                        return;
+                    }
+                    var date = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT, Locale.GERMANY);
+                    String[] entries = new String[rides.size()];
+                    for (int i = 0; i < entries.length; i++) {
+                        var ride = rides.get(i);
+                        String savedAt = ride.savedAt() == 0 ? "Frühere Fahrt" : date.format(new Date(ride.savedAt()));
+                        entries[i] = format("%s · %s · %s", savedAt, resultDistance(ride.meters()),
+                            ride.completed() ? "Ziel erreicht" : "Teilfahrt");
+                    }
+                    new AlertDialog.Builder(this).setTitle("Gespeicherte Fahrten")
+                        .setItems(entries, (dialog, index) -> {
+                            var ride = rides.get(index);
+                            LinearLayout details = rideResultView(ride.duration(), ride.meters(), ride.watts(),
+                                ride.pulse(), ride.kilojoules(), null);
+                            new AlertDialog.Builder(this).setTitle(entries[index]).setView(details)
+                                .setPositiveButton("Schließen", null).show();
+                        })
+                        .setNegativeButton("Schließen", null).show();
+                });
+            } catch (RuntimeException e) {
+                android.util.Log.w("GPXRide", "Could not read saved rides", e);
+                ui.post(() -> {
+                    if (!isDestroyed()) toast("Gespeicherte Fahrten konnten nicht geladen werden.");
+                });
+            }
+        });
+    }
+
+    private LinearLayout rideResultView(long elapsed, double meters, Integer watts, Integer pulse,
+                                       Double energy, RideRecording.Result comparison) {
         LinearLayout result = column();
         result.setPadding(dp(18), dp(8), dp(18), dp(14));
-        boolean compare = referenceRide != null;
-        addResultRow(result, "", "Diese Fahrt", compare ? "Letzte Fahrt" : null);
-        addResultRow(result, "Fahrzeit", duration(finishedRide.duration()), compare ? duration(referenceRide.duration()) : null);
-        addResultRow(result, "Ø Watt", displayMetric(finishedRide.watts()), compare ? displayMetric(referenceRide.watts()) : null);
-        addResultRow(result, "Ø Puls", displayMetric(finishedRide.pulse()), compare ? displayMetric(referenceRide.pulse()) : null);
-        new AlertDialog.Builder(this).setTitle(compare ? "Fahrtvergleich" : "Fahrt beendet")
-            .setView(result).setPositiveButton("Schließen", null).show();
+        if (comparison != null) addResultRow(result, "", "Diese Fahrt", "Letzte Fahrt");
+        addResultRow(result, "Strecke", resultDistance(meters), comparison == null ? null : "");
+        addResultRow(result, "Fahrzeit", duration(elapsed), comparison == null ? null : duration(comparison.duration()));
+        addResultRow(result, "Ø Watt", displayMetric(watts), comparison == null ? null : displayMetric(comparison.watts()));
+        addResultRow(result, "Ø Puls", displayMetric(pulse), comparison == null ? null : displayMetric(comparison.pulse()));
+        addResultRow(result, "Arbeit", energy == null ? "—" : format("%.1f kJ", energy), comparison == null ? null : "");
+        return result;
+    }
+
+    private static String resultDistance(double meters) {
+        return meters == 0 ? "0 m" : shortDistance(meters);
     }
 
     private void addResultRow(LinearLayout result, String metric, String current, String historic) {
@@ -1530,6 +1657,25 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         result.setTextSize(19);
         result.setContentDescription(accessible);
         return result;
+    }
+
+    private Drawable rideActionIcon(boolean paused) {
+        Path path = new Path();
+        if (paused) {
+            path.addRect(4.5f, 3, 8, 17, Path.Direction.CW);
+            path.addRect(12, 3, 15.5f, 17, Path.Direction.CW);
+        } else {
+            path.moveTo(4, 2);
+            path.lineTo(19, 10);
+            path.lineTo(4, 18);
+            path.close();
+        }
+        ShapeDrawable icon = new ShapeDrawable(new PathShape(path, 20, 20));
+        icon.setIntrinsicWidth(dp(20));
+        icon.setIntrinsicHeight(dp(20));
+        icon.getPaint().setColor(INK);
+        icon.getPaint().setAntiAlias(true);
+        return icon;
     }
 
     private TextView text(String value, int size, int shade, boolean strong) {

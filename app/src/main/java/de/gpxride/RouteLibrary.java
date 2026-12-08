@@ -24,9 +24,11 @@ final class RouteLibrary extends SQLiteOpenHelper {
     record Entry(String id, String name, double meters, double climb, boolean elevation,
                  boolean favorite, long lastRidden) {}
     record Imported(String id, Route route) {}
+    record SavedRide(long savedAt, boolean completed, long duration, double meters,
+                     Integer watts, Integer pulse, Double kilojoules) {}
 
     RouteLibrary(Context context) {
-        super(context.getApplicationContext(), "routes.db", null, 2);
+        super(context.getApplicationContext(), "routes.db", null, 3);
         routesDirectory = new File(context.getFilesDir(), "routes");
     }
 
@@ -42,23 +44,36 @@ final class RouteLibrary extends SQLiteOpenHelper {
                 last_ridden INTEGER NOT NULL DEFAULT 0
             )
             """);
-        createRideTable(db);
+        createRideHistory(db);
     }
 
     @Override public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
-        if (oldVersion < 2) createRideTable(db);
+        createRideHistory(db);
+        if (oldVersion == 2) {
+            db.execSQL("""
+                INSERT INTO rides (route_id, completed, duration, meters, watts, pulse, trace)
+                SELECT last_rides.id, 1, duration, COALESCE(routes.meters, 0), watts, pulse, trace
+                FROM last_rides LEFT JOIN routes ON routes.id = last_rides.id
+                """);
+        }
     }
 
-    private static void createRideTable(SQLiteDatabase db) {
+    private static void createRideHistory(SQLiteDatabase db) {
         db.execSQL("""
-            CREATE TABLE last_rides (
-                id TEXT PRIMARY KEY NOT NULL,
+            CREATE TABLE rides (
+                id INTEGER PRIMARY KEY,
+                route_id TEXT NOT NULL,
+                saved_at INTEGER,
+                completed INTEGER NOT NULL,
                 duration INTEGER NOT NULL,
+                meters REAL NOT NULL,
                 watts INTEGER,
                 pulse INTEGER,
+                kilojoules REAL,
                 trace BLOB NOT NULL
             )
             """);
+        db.execSQL("CREATE INDEX rides_by_route ON rides (route_id, id DESC)");
     }
 
     Imported importGpx(InputStream source, String fallbackName) throws Exception {
@@ -130,15 +145,12 @@ final class RouteLibrary extends SQLiteOpenHelper {
         getWritableDatabase().update("routes", values, "id = ?", new String[] {id});
     }
 
-    void markRidden(String id, long time) {
-        var values = new ContentValues();
-        values.put("last_ridden", time);
-        getWritableDatabase().update("routes", values, "id = ?", new String[] {id});
-    }
-
     RideRecording.Result lastRide(String id) {
         try (var row = getReadableDatabase().rawQuery(
-                "SELECT duration, watts, pulse, trace FROM last_rides WHERE id = ?", new String[] {id})) {
+                """
+                SELECT duration, watts, pulse, trace
+                FROM rides WHERE route_id = ? AND completed = 1 ORDER BY id DESC LIMIT 1
+                """, new String[] {rideRouteId(id)})) {
             if (!row.moveToFirst()) return null;
             Integer watts = row.isNull(1) ? null : row.getInt(1);
             Integer pulse = row.isNull(2) ? null : row.getInt(2);
@@ -146,16 +158,50 @@ final class RouteLibrary extends SQLiteOpenHelper {
         }
     }
 
-    void saveRide(String id, RideRecording.Result result) {
+    List<SavedRide> savedRides(String id) {
+        List<SavedRide> rides = new ArrayList<>();
+        try (var row = getReadableDatabase().rawQuery("""
+                SELECT saved_at, completed, duration, meters, watts, pulse, kilojoules
+                FROM rides WHERE route_id = ? ORDER BY id DESC
+                """, new String[] {rideRouteId(id)})) {
+            while (row.moveToNext()) {
+                rides.add(new SavedRide(row.getLong(0), row.getInt(1) != 0, row.getLong(2), row.getDouble(3),
+                    row.isNull(4) ? null : row.getInt(4), row.isNull(5) ? null : row.getInt(5),
+                    row.isNull(6) ? null : row.getDouble(6)));
+            }
+        }
+        return rides;
+    }
+
+    void saveRide(String id, RideRecording.Result result, boolean completed, Double kilojoules) {
+        long savedAt = System.currentTimeMillis();
         var values = new ContentValues();
-        values.put("id", id);
+        values.put("route_id", rideRouteId(id));
+        values.put("saved_at", savedAt);
+        values.put("completed", completed);
         values.put("duration", result.duration());
+        values.put("meters", result.distanceAt(result.duration()));
         values.put("watts", result.watts());
         values.put("pulse", result.pulse());
+        values.put("kilojoules", kilojoules);
         values.put("trace", result.trace());
-        if (getWritableDatabase().replaceOrThrow("last_rides", null, values) < 0) {
-            throw new IllegalStateException("Ride comparison could not be saved.");
+        SQLiteDatabase db = getWritableDatabase();
+        db.beginTransaction();
+        try {
+            db.insertOrThrow("rides", null, values);
+            if (id != null) {
+                var route = new ContentValues();
+                route.put("last_ridden", savedAt);
+                db.update("routes", route, "id = ?", new String[] {id});
+            }
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
         }
+    }
+
+    private static String rideRouteId(String id) {
+        return id == null ? "demo" : id;
     }
 
     private File routeFile(String id) throws IOException {
