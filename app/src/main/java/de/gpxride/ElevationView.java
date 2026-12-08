@@ -54,7 +54,7 @@ final class ElevationView extends View {
         float width = getWidth() - 2 * margin;
         if (width <= 0 || height <= 0) return;
         paint.setStyle(Paint.Style.FILL);
-        paint.setColor(0xff314347);
+        paint.setColor(RideColors.OUTLINE);
         for (int i = 1; i < 4; i++) {
             float y = margin + height * i / 3;
             canvas.drawRect(margin, y, width + margin, y + density, paint);
@@ -84,10 +84,10 @@ final class ElevationView extends View {
         fill.lineTo(width + margin, height + margin);
         fill.lineTo(margin, height + margin);
         fill.close();
-        paint.setColor(0x3983e6cb);
+        paint.setColor(0x39e5e5e5);
         canvas.drawPath(fill, paint);
         paint.setStyle(Paint.Style.STROKE);
-        paint.setColor(0xff83e6cb);
+        paint.setColor(RideColors.ACCENT);
         paint.setStrokeWidth(1.7f * density);
         canvas.drawPath(line, paint);
         paint.setStyle(Paint.Style.FILL);

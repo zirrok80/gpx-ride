@@ -1,5 +1,14 @@
 package de.gpxride;
 
+import static de.gpxride.RideColors.ACCENT;
+import static de.gpxride.RideColors.BACKGROUND;
+import static de.gpxride.RideColors.DIM;
+import static de.gpxride.RideColors.GHOST;
+import static de.gpxride.RideColors.INK;
+import static de.gpxride.RideColors.INSET;
+import static de.gpxride.RideColors.OUTLINE;
+import static de.gpxride.RideColors.SURFACE;
+
 import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
@@ -52,15 +61,6 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 public final class MainActivity extends Activity implements BikeBluetooth.Listener {
-    private static final int BACKGROUND = 0xff101719;
-    private static final int SURFACE = 0xff192528;
-    private static final int INSET = 0xff202f32;
-    private static final int OUTLINE = 0xff314347;
-    private static final int INK = 0xfff0f7f4;
-    private static final int DIM = 0xffa7bbb7;
-    private static final int MINT = 0xff83e6cb;
-    private static final int LAVENDER = 0xffd9adf8;
-    private static final int DARK_MINT = 0xff0f2924;
     private static final int AMBER = 0xfff1c888;
     private static final int PICK_GPX = 1;
     private static final int BT_PERMISSION = 2;
@@ -81,13 +81,13 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
     private ScrollView landscapeData, settingsScroll, libraryScroll;
     private RouteMap map;
     private ElevationView elevation;
-    private View mapControls, mapCredits, mapEmpty;
-    private TextView title, summary, positionLabel, notice, profileInfo, climbInfo;
+    private View mapReadout, mapControls, mapCredits, mapEmpty;
+    private TextView title, summary, positionLabel, routeMetrics, notice, profileInfo, climbInfo;
     private Button settingsButton, settingsDemo;
     private EditText massInput;
     private Button mainAction, gearDown, gearUp;
     private Button profileZoom;
-    private TextView powerValue, cadenceValue, speedValue, gradeValue, remainingValue, gearValue;
+    private TextView powerValue, cadenceValue, speedValue, gearValue, averagePowerValue, energyValue;
     private TextView heartRateValue;
     private HeartRateZones heartRateZones;
     private HeartRateEditor heartRateEditor;
@@ -200,12 +200,19 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         map = new RouteMap(this);
         surface.addView(map, new FrameLayout.LayoutParams(-1, -1));
 
-        positionLabel = text("Start", 12, INK, true);
-        positionLabel.setBackground(shape(0xf0212f31, 10, 0));
-        positionLabel.setPadding(dp(10), dp(5), dp(10), dp(5));
+        LinearLayout readout = column();
+        mapReadout = readout;
+        readout.setBackground(shape(0xf0232323, 10, 0));
+        readout.setPadding(dp(10), dp(6), dp(10), dp(6));
+        positionLabel = text("Start", 11, DIM, false);
+        routeMetrics = text("", 13, INK, true);
+        readout.addView(positionLabel);
+        readout.addView(routeMetrics, top(-2, -2, 2));
         FrameLayout.LayoutParams labelSize = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.START);
-        labelSize.setMargins(dp(10), dp(10), dp(10), 0);
-        surface.addView(positionLabel, labelSize);
+        labelSize.topMargin = dp(10);
+        labelSize.setMarginStart(dp(10));
+        labelSize.setMarginEnd(dp(62));
+        surface.addView(readout, labelSize);
 
         LinearLayout mapButtons = column();
         mapControls = mapButtons;
@@ -219,9 +226,9 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         mapButtonsSize.setMargins(0, dp(10), dp(10), 0);
         surface.addView(mapControls, mapButtonsSize);
 
-        TextView credits = text("© OpenStreetMap-Mitwirkende", 10, 0xff122725, false);
+        TextView credits = text("© OpenStreetMap-Mitwirkende", 10, BACKGROUND, false);
         mapCredits = credits;
-        credits.setBackground(shape(0xeef7fbf9, 4, 0));
+        credits.setBackground(shape(INK, 4, 0));
         credits.setPadding(dp(5), dp(3), dp(5), dp(3));
         credits.setOnClickListener(v -> {
             try {
@@ -245,21 +252,44 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
     private void createData() {
         LinearLayout stats = column();
         stats.setBackground(shape(SURFACE, 16, OUTLINE));
-        stats.setPadding(dp(10), dp(5), dp(10), dp(5));
+        stats.setPadding(dp(8), dp(8), dp(8), dp(5));
+        LinearLayout live = row();
+        live.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout currentPower = column();
+        currentPower.setBackground(shape(INSET, 12, 0));
+        currentPower.setPadding(dp(6), dp(6), dp(6), dp(8));
+        currentPower.setGravity(Gravity.CENTER_HORIZONTAL);
+        powerValue = text("—", 56, INK, true);
+        powerValue.setSingleLine();
+        powerValue.setIncludeFontPadding(false);
+        powerValue.setTypeface(Typeface.create("sans-serif-condensed", Typeface.BOLD));
+        powerValue.setGravity(Gravity.CENTER);
+        powerValue.setAutoSizeTextTypeUniformWithConfiguration(24, 56, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
+        currentPower.addView(powerValue, top(-1, dp(64), 0));
+        currentPower.addView(text("W", 14, ACCENT, true), top(-2, -2, 0));
+        live.addView(currentPower, weight(1));
+
+        LinearLayout supporting = column();
         LinearLayout first = row();
-        powerValue = addMetric(first, "Leistung · W", MINT, 30);
-        cadenceValue = addMetric(first, "Trittfrequenz · rpm", INK, 24);
-        speedValue = addMetric(first, "Tempo · km/h", INK, 24);
-        stats.addView(first, top(-1, dp(56), 0));
+        cadenceValue = addMetric(first, "Trittfrequenz · rpm", INK, 23);
+        speedValue = addMetric(first, "KM/H", INK, 23);
+        supporting.addView(first);
+        LinearLayout second = row();
+        gearValue = addMetric(second, "Gang", INK, 23);
+        heartRateValue = addMetric(second, "Puls · bpm", INK, 23);
+        supporting.addView(second, top(-1, -2, 6));
+        LinearLayout.LayoutParams supportingSize = weight(2);
+        supportingSize.setMarginStart(dp(12));
+        live.addView(supporting, supportingSize);
+        stats.addView(live);
+
         View divider = new View(this);
         divider.setBackgroundColor(OUTLINE);
-        stats.addView(divider, top(-1, dp(1), 0));
-        LinearLayout second = row();
-        gradeValue = addMetric(second, "Steigung", INK, 23);
-        remainingValue = addMetric(second, "Rest · km", INK, 23);
-        gearValue = addMetric(second, "Gang", MINT, 24);
-        heartRateValue = addMetric(second, "Puls · bpm", INK, 24);
-        stats.addView(second, top(-1, dp(53), 0));
+        stats.addView(divider, top(-1, dp(1), 7));
+        LinearLayout totals = row();
+        averagePowerValue = addMetric(totals, "Ø Watt", INK, 22);
+        energyValue = addMetric(totals, "kJ", INK, 22);
+        stats.addView(totals, top(-1, -2, 5));
         dataColumn.addView(stats);
 
         LinearLayout profile = column();
@@ -282,14 +312,14 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         profile.addView(profileHeader);
         elevation = new ElevationView(this);
         profile.addView(elevation, top(-1, dp(34), 0));
-        climbInfo = text("", 12, MINT, true);
+        climbInfo = text("", 12, INK, true);
         climbInfo.setVisibility(View.GONE);
         profile.addView(climbInfo, top(-1, -2, 3));
         dataColumn.addView(profile, top(-1, -2, 7));
 
         comparisonRow = row();
         comparisonRow.setGravity(Gravity.CENTER_VERTICAL);
-        comparisonInfo = text("", 12, LAVENDER, true);
+        comparisonInfo = text("", 12, GHOST, true);
         comparisonRow.addView(comparisonInfo, weight(1));
         comparisonResult = button("Ergebnis", false, v -> showRideResult());
         comparisonRow.addView(comparisonResult, start(dp(86), dp(36), 8));
@@ -570,7 +600,7 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
             card.addView(details, weight(1));
 
             Button favorite = button(entry.favorite() ? "★" : "☆", false, null);
-            favorite.setTextColor(entry.favorite() ? MINT : INK);
+            favorite.setTextColor(entry.favorite() ? INK : DIM);
             favorite.setTextSize(20);
             favorite.setContentDescription(entry.favorite() ? "Aus Favoriten entfernen: " + entry.name()
                 : "Zu Favoriten hinzufügen: " + entry.name());
@@ -969,7 +999,7 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
             boolean ready = deviceReady(kind);
             String action = ready ? "Trennen" : "Suchen";
             row.status().setText(status);
-            row.status().setTextColor(ready ? MINT : DIM);
+            row.status().setTextColor(ready ? INK : DIM);
             row.action().setText(action);
             row.action().setContentDescription(row.name() + " " + action.toLowerCase(Locale.GERMAN));
         });
@@ -1007,7 +1037,7 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
             case HEART_RATE -> "Pulsmesser anlegen oder die Bluetooth-Pulsübertragung deiner Uhr starten.";
         };
         content.addView(text(instructions, 14, DIM, false));
-        TextView status = text("Suche läuft …", 13, MINT, true);
+        TextView status = text("Suche läuft …", 13, INK, true);
         content.addView(status, top(-1, -2, 12));
         LinearLayout list = column();
         content.addView(list, top(-1, -2, 4));
@@ -1291,7 +1321,7 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
     private void refreshControls() {
         if (mainAction == null) return;
         int mapVisibility = route == null ? View.GONE : View.VISIBLE;
-        positionLabel.setVisibility(mapVisibility);
+        mapReadout.setVisibility(mapVisibility);
         mapControls.setVisibility(mapVisibility);
         mapCredits.setVisibility(mapVisibility);
         profileZoom.setVisibility(route != null && route.hasElevation ? View.VISIBLE : View.GONE);
@@ -1312,7 +1342,7 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         gearDown.setAlpha(gearDown.isEnabled() ? 1f : .45f);
         gearUp.setAlpha(gearUp.isEnabled() ? 1f : .45f);
         boolean deviceConnected = trainerReady || controllerReady || heartRateReady;
-        settingsButton.setTextColor(deviceConnected ? MINT : INK);
+        settingsButton.setTextColor(deviceConnected ? INK : DIM);
         refreshSettingsDevices();
         if (!feedback.isEmpty()) {
             notice.setText(feedback);
@@ -1320,7 +1350,7 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         } else if (dummyMode) {
             notice.setText(running ? "Dummy-Modus · simulierte Fahrdaten"
                 : distance > 0 && distance < route.length ? "Dummy-Modus · pausiert" : "Dummy-Modus");
-            notice.setTextColor(MINT);
+            notice.setTextColor(DIM);
         } else {
             String state = running
                 ? (demoRide ? "Demo · simulierte Fahrdaten" : "Fahrt läuft")
@@ -1343,6 +1373,9 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
             trainerReady && measurementAt != 0 && SystemClock.elapsedRealtime() - measurementAt < 2_500;
         powerValue.setText(measurement ? format("%d", metrics.watts()) : "—");
         cadenceValue.setText(measurement ? format("%.0f", metrics.cadence()) : "—");
+        Integer average = rideRecording.averageWatts();
+        averagePowerValue.setText(average == null ? "—" : format("%d", average));
+        energyValue.setText(average == null ? "—" : format("%.1f", rideRecording.kilojoules()));
         if (dummyMode) {
             displayHeartRate(running ? dummyPulse() : 0);
         }
@@ -1350,8 +1383,9 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         gearValue.setText(format("%02d", gear));
         if (route == null) return;
         double grade = route.grade(distance);
-        gradeValue.setText(format("%+.1f %%", Math.abs(grade) < 0.05 ? 0 : grade));
-        remainingValue.setText(format("%.1f", Math.max(0, route.length - distance) / 1000));
+        double remainingKm = Math.max(0, route.length - distance) / 1000;
+        String remaining = format(remainingKm < 1 ? "%.2f" : "%.1f", remainingKm);
+        routeMetrics.setText(format("Rest %s km  ·  %+.1f %%", remaining, Math.abs(grade) < 0.05 ? 0 : grade));
         profileInfo.setText(route.hasElevation ? format("%.0f m", route.at(distance).elevation()) : "Keine Höhendaten");
         refreshClimb();
         long seconds = elapsedMs / 1000;
@@ -1409,7 +1443,7 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         LinearLayout values = row();
         values.addView(text(metric, 13, DIM, false), weight(1));
         values.addView(text(current, 13, INK, true), weight(1));
-        if (historic != null) values.addView(text(historic, 13, LAVENDER, true), weight(1));
+        if (historic != null) values.addView(text(historic, 13, GHOST, true), weight(1));
         result.addView(values, top(-1, -2, 9));
     }
 
@@ -1478,7 +1512,7 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         button.setText(label);
         button.setTextSize(13);
         button.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        button.setTextColor(primary ? DARK_MINT : INK);
+        button.setTextColor(primary ? BACKGROUND : INK);
         button.setMinWidth(0);
         button.setMinHeight(0);
         button.setMinimumWidth(0);
@@ -1486,7 +1520,7 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         button.setPadding(dp(4), 0, dp(4), 0);
         button.setStateListAnimator(null);
         button.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33ffffff),
-            shape(primary ? MINT : INSET, 11, primary ? 0 : OUTLINE), null));
+            shape(primary ? ACCENT : INSET, 11, primary ? 0 : OUTLINE), null));
         button.setOnClickListener(action);
         return button;
     }

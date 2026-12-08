@@ -75,13 +75,21 @@ final class RideRecording {
         }
     }
 
+    Integer averageWatts() {
+        return average(powerTotal, powerTime);
+    }
+
+    double kilojoules() {
+        return powerTotal / 1_000_000;
+    }
+
     Result finish(long elapsed, double meters) {
         List<Sample> finished = new ArrayList<>(samples);
         Sample end = new Sample(elapsed, meters);
         int last = finished.size() - 1;
         if (finished.get(last).elapsed() == elapsed) finished.set(last, end);
         else finished.add(end);
-        return new Result(elapsed, average(powerTotal, powerTime), average(pulseTotal, pulseTime), List.copyOf(finished));
+        return new Result(elapsed, averageWatts(), average(pulseTotal, pulseTime), List.copyOf(finished));
     }
 
     private static Integer average(double total, long time) {

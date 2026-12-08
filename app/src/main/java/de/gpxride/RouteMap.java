@@ -26,10 +26,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 final class RouteMap extends View {
-    private static final int GRID = 0xff324247;
-    private static final int LINE = 0xff116b67;
-    private static final int MINT = 0xff83e6cb;
-    private static final int LAVENDER = 0xffd9adf8;
+    private static final int LINE = 0xff373737;
     private static final double MAX_LAT = 85.05112878;
     private static final int TILE = 256;
     private static final int MIN_ZOOM = 3;
@@ -190,7 +187,7 @@ final class RouteMap extends View {
     }
 
     @Override protected void onDraw(Canvas canvas) {
-        canvas.drawColor(0xff26363b);
+        canvas.drawColor(RideColors.INSET);
         if (route == null) return;
         paint.setStyle(Paint.Style.FILL);
         double cornerX = centerX * worldSize() - getWidth() / 2.0;
@@ -209,7 +206,7 @@ final class RouteMap extends View {
                 Bitmap bitmap = images.get(key);
                 if (bitmap == null) {
                     requestTile(key);
-                    paint.setColor(GRID);
+                    paint.setColor(RideColors.OUTLINE);
                     canvas.drawLine(px, py, rect.right, py, paint);
                     canvas.drawLine(px, py, px, rect.bottom, paint);
                 } else {
@@ -237,7 +234,7 @@ final class RouteMap extends View {
         paint.setStyle(Paint.Style.STROKE);
         paint.setStrokeCap(Paint.Cap.ROUND);
         paint.setStrokeJoin(Paint.Join.ROUND);
-        paint.setColor(0xfff1fffa);
+        paint.setColor(RideColors.INK);
         paint.setStrokeWidth(7 * density);
         canvas.drawPath(track, paint);
         paint.setColor(LINE);
@@ -245,18 +242,18 @@ final class RouteMap extends View {
         canvas.drawPath(track, paint);
         paint.setStyle(Paint.Style.FILL);
         Route.Point end = route.points.get(route.points.size() - 1);
-        paint.setColor(0xff162324);
+        paint.setColor(RideColors.BACKGROUND);
         float finishX = screenX(end.lon());
         float finishY = screenY(end.lat());
         canvas.drawCircle(finishX, finishY, 5 * density, paint);
-        paint.setColor(0xfff1fffa);
+        paint.setColor(RideColors.INK);
         canvas.drawCircle(finishX, finishY, 2 * density, paint);
         if (comparisonPosition != null) {
             float comparisonX = screenX(comparisonPosition.lon());
             float comparisonY = screenY(comparisonPosition.lat());
             paint.setColor(0xff362846);
             canvas.drawCircle(comparisonX, comparisonY, 14 * density, paint);
-            paint.setColor(LAVENDER);
+            paint.setColor(RideColors.GHOST);
             canvas.drawCircle(comparisonX, comparisonY, 11 * density, paint);
         }
         if (position != null) {
@@ -268,11 +265,11 @@ final class RouteMap extends View {
         canvas.save();
         canvas.translate(x, y);
         canvas.scale(density, density);
-        paint.setColor(0x44116b67);
+        paint.setColor(0x44373737);
         canvas.drawCircle(0, 0, 17, paint);
-        paint.setColor(0xff152322);
+        paint.setColor(RideColors.BACKGROUND);
         canvas.drawCircle(0, 0, 10, paint);
-        paint.setColor(MINT);
+        paint.setColor(RideColors.ACCENT);
         paint.setStyle(Paint.Style.STROKE);
         paint.setStrokeWidth(1.2f);
         canvas.drawPath(bicycle, paint);

@@ -106,10 +106,13 @@ public final class RideChecks {
         require(up > 0 && even > up, "different speed for the same power");
 
         RideRecording recording = new RideRecording();
+        require(recording.averageWatts() == null && recording.kilojoules() == 0, "new ride has no power data");
         recording.update(1_000, 1_000, 4, 160, 120);
         recording.update(2_000, 1_000, 10, 0, 0);
         recording.update(3_000, 1_000, 14, null, 130);
         RideRecording.Result result = recording.finish(3_000, 14);
+        require(recording.averageWatts() == 80 && Math.abs(recording.kilojoules() - 0.16) < 1e-9,
+            "live power includes coasting and integrates watt-milliseconds over measured intervals");
         require(result.watts() == 80 && result.pulse() == 125, "weighted averages skip missing measurements");
         require(result.distanceAt(1_500) == 7 && result.distanceAt(10_000) == 14, "comparison replay interpolation");
         RideRecording.Result restored = RideRecording.Result.fromTrace(3_000, 80, 125, result.trace());
