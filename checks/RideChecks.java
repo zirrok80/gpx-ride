@@ -77,6 +77,17 @@ public final class RideChecks {
         require(BikeProtocol.heartRate(hex("0000")) == 0, "sensor reports no pulse");
         require(BikeProtocol.heartRate(hex("0195")) == null, "truncated 16-bit heart-rate packet");
         require(BikeProtocol.heartRate(hex("00")) == null, "heart-rate packet without measurement");
+        HeartRateZones zones = HeartRateZones.automatic(170, 50);
+        require(zones.lower(1) == 122 && zones.lower(2) == 134 && zones.lower(3) == 146
+            && zones.lower(4) == 158, "heart-rate reserve zone defaults");
+        require(zones.zoneFor(121).name().equals("Leicht") && zones.zoneFor(134).name().equals("Kardio")
+            && zones.zoneFor(180).name().equals("Spitze"), "heart-rate boundaries classify a reading");
+        HeartRateZones edited = HeartRateZones.manual(170, 50, new int[] {111, 129, 146, 163});
+        HeartRateZones restoredZones = HeartRateZones.restore(edited.serialize());
+        require(restoredZones != null && restoredZones.lower(2) == 129 && !restoredZones.matchesAutomatic()
+            && restoredZones.zoneFor(129).name().equals("Kardio"), "manual heart-rate boundaries persist");
+        require(HeartRateZones.restore(null) == null && HeartRateZones.restore("170,50,111,111,145,163") == null
+            && HeartRateZones.restore("50,170,111,129,145,163") == null, "absent or invalid profile is ignored");
         BikeProtocol.Metrics zwift = BikeProtocol.zwiftMetrics(hex("0308be01105018bd06200028e2ba01308beb01"));
         require(zwift != null && zwift.watts() == 190 && zwift.cadence() == 80, "Zwift instant metrics");
         require(Arrays.equals(BikeProtocol.ftmsGrade(-5), hex("1100000cfe2822")), "FTMS signed slope bytes");
@@ -110,7 +121,7 @@ public final class RideChecks {
         RideRecording.Result longResult = longRide.finish(20_000_000L, 100_000);
         require(longResult.samples().size() <= 4_097 && longResult.distanceAt(15_000_000L) == 75_000,
             "long ride stays bounded and can be replayed");
-        System.out.println("GPX, Anstiege, Fahrphysik, Fahrtvergleich und BLE-Pakete geprüft.");
+        System.out.println("GPX, Anstiege, Fahrphysik, Fahrtvergleich, Pulsbereiche und BLE-Pakete geprüft.");
     }
 
     private static Route route(String xml) throws Exception {

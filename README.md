@@ -13,7 +13,9 @@ Komoot-Strecken werden als GPX-Datei importiert. Komoot verlangt für den Export
 
 Bei Strecken mit Höhendaten zeigt das Höhenprofil den nächsten Anstieg mit Entfernung, Länge und durchschnittlicher Steigung. **1 km** zeigt den nächsten Kilometer ab der aktuellen Position. GPX-Dateien ohne Höhenwerte lassen sich mit flachem Profil abfahren.
 
-Bei einer erneut gefahrenen Tour zeigt ein violetter Punkt auf der Karte die Position der letzten abgeschlossenen Fahrt zur gleichen Fahrzeit. Im Ziel werden Fahrzeit, Durchschnittsleistung und durchschnittlicher Puls verglichen. Die Tour und ihre letzte abgeschlossene Fahrt bleiben lokal gespeichert. Die Hintergrundkarte lädt sichtbare Kartenkacheln über das Internet.
+Unter **Einstellungen → Anzeige → Herzfrequenzbereiche** kannst du aus Maximal- und Ruhepuls fünf Pulsbereiche berechnen und die vier Untergrenzen anpassen. Nach dem Speichern zeigt die Pulszahl während der Fahrt die Farbe des aktuellen Bereichs. Mit **Bereiche zurücksetzen** kehrt die Pulsanzeige zur Standardfarbe zurück.
+
+Bei einer erneut gefahrenen Tour zeigt ein violetter Punkt auf der Karte die Position der letzten abgeschlossenen Fahrt zur gleichen Fahrzeit. Unter **Einstellungen → Anzeige** lässt sich der Geist ausblenden. Im Ziel werden Fahrzeit, Durchschnittsleistung und durchschnittlicher Puls verglichen. Die Tour und ihre letzte abgeschlossene Fahrt bleiben lokal gespeichert. Die Hintergrundkarte lädt sichtbare Kartenkacheln über das Internet.
 
 Bei einem Zwift Ride V2 ab Firmware 1.3 kann es nötig sein, die Lenkerknöpfe zuerst in der Zwift-App zu verbinden. Danach Zwift schließen und erneut in GPX Ride suchen. [BikeControl – Hinweise zum Zwift Ride V2](https://bikecontrol.app/blog/zwift-click-v2-with-other-trainer-apps/)
 

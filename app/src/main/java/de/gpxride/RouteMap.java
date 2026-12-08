@@ -37,6 +37,7 @@ final class RouteMap extends View {
 
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private final Path track = new Path();
+    private final Path bicycle = bicycleIcon();
     private final ExecutorService executor = Executors.newFixedThreadPool(3);
     private final LruCache<String, Bitmap> images = new LruCache<>(45);
     private final Map<String, Long> failures = new HashMap<>();
@@ -259,15 +260,44 @@ final class RouteMap extends View {
             canvas.drawCircle(comparisonX, comparisonY, 11 * density, paint);
         }
         if (position != null) {
-            float x = screenX(position.lon());
-            float y = screenY(position.lat());
-            paint.setColor(0x44116b67);
-            canvas.drawCircle(x, y, 17 * density, paint);
-            paint.setColor(0xff152322);
-            canvas.drawCircle(x, y, 10 * density, paint);
-            paint.setColor(MINT);
-            canvas.drawCircle(x, y, 6 * density, paint);
+            drawRider(canvas, screenX(position.lon()), screenY(position.lat()));
         }
+    }
+
+    private void drawRider(Canvas canvas, float x, float y) {
+        canvas.save();
+        canvas.translate(x, y);
+        canvas.scale(density, density);
+        paint.setColor(0x44116b67);
+        canvas.drawCircle(0, 0, 17, paint);
+        paint.setColor(0xff152322);
+        canvas.drawCircle(0, 0, 10, paint);
+        paint.setColor(MINT);
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setStrokeWidth(1.2f);
+        canvas.drawPath(bicycle, paint);
+        paint.setStyle(Paint.Style.FILL);
+        canvas.restore();
+    }
+
+    private static Path bicycleIcon() {
+        Path icon = new Path();
+        icon.addCircle(-5.6f, 2.3f, 3.2f, Path.Direction.CW);
+        icon.addCircle(5.6f, 2.3f, 3.2f, Path.Direction.CW);
+
+        icon.moveTo(-5.6f, 2.3f);
+        icon.lineTo(-2.7f, -2.7f);
+        icon.lineTo(3.1f, -2.7f);
+        icon.lineTo(-0.5f, 2.3f);
+        icon.close();
+        icon.moveTo(-0.5f, 2.3f);
+        icon.lineTo(-3.5f, -4.7f);
+        icon.moveTo(-5, -4.7f);
+        icon.lineTo(-2.4f, -4.7f);
+        icon.moveTo(5.6f, 2.3f);
+        icon.lineTo(2.2f, -5.2f);
+        icon.lineTo(4.4f, -5.2f);
+        return icon;
     }
 
     private void requestTile(String key) {
