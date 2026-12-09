@@ -223,7 +223,7 @@ final class BikeBluetooth {
         boolean ready;
         boolean nativeShifting;
         boolean usesFtmsData;
-        long lastFtmsMeasurement;
+        long lastFtmsPower;
         boolean readyAfterQueue;
         boolean running;
         boolean stopping;
@@ -432,14 +432,14 @@ final class BikeBluetooth {
                 var measurement = BikeProtocol.ftmsMetrics(data, ftms);
                 if (measurement != null) {
                     ftms = measurement;
-                    lastFtmsMeasurement = SystemClock.elapsedRealtime();
+                    if (measurement.hasPower()) lastFtmsPower = SystemClock.elapsedRealtime();
                     listener.metrics(measurement);
                 }
             } else if (id.equals(ZWIFT_DATA)) {
                 if (data.length == 1 && data[0] == (byte) 0xfe && running) {
                     fail("Der Trainer hat die Steuerung getrennt.");
-                } else if (!usesFtmsData || lastFtmsMeasurement == 0 ||
-                           SystemClock.elapsedRealtime() - lastFtmsMeasurement > 2_500) {
+                } else if (!usesFtmsData || lastFtmsPower == 0 ||
+                           SystemClock.elapsedRealtime() - lastFtmsPower > 2_500) {
                     var measurement = BikeProtocol.zwiftMetrics(data);
                     if (measurement != null) listener.metrics(measurement);
                 }

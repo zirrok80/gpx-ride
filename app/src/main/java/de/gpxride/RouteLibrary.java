@@ -25,10 +25,10 @@ final class RouteLibrary extends SQLiteOpenHelper {
                  boolean favorite, long lastRidden) {}
     record Imported(String id, Route route) {}
     record SavedRide(long savedAt, boolean completed, long duration, double meters,
-                     Integer watts, Integer pulse, Double kilojoules) {}
+                     Integer watts, Integer pulse, Double kilojoules, RideRecording.PowerZoneTimes powerZoneTimes) {}
 
     RouteLibrary(Context context) {
-        super(context.getApplicationContext(), "routes.db", null, 3);
+        super(context.getApplicationContext(), "routes.db", null, 4);
         routesDirectory = new File(context.getFilesDir(), "routes");
     }
 
@@ -48,7 +48,8 @@ final class RouteLibrary extends SQLiteOpenHelper {
     }
 
     @Override public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
-        createRideHistory(db);
+        if (oldVersion < 3) createRideHistory(db);
+        else if (oldVersion < 4) db.execSQL("ALTER TABLE rides ADD COLUMN power_zone_times TEXT");
         if (oldVersion == 2) {
             db.execSQL("""
                 INSERT INTO rides (route_id, completed, duration, meters, watts, pulse, trace)
@@ -70,6 +71,7 @@ final class RouteLibrary extends SQLiteOpenHelper {
                 watts INTEGER,
                 pulse INTEGER,
                 kilojoules REAL,
+                power_zone_times TEXT,
                 trace BLOB NOT NULL
             )
             """);
@@ -145,12 +147,20 @@ final class RouteLibrary extends SQLiteOpenHelper {
         getWritableDatabase().update("routes", values, "id = ?", new String[] {id});
     }
 
-    RideRecording.Result lastRide(String id) {
-        try (var row = getReadableDatabase().rawQuery(
-                """
-                SELECT duration, watts, pulse, trace
-                FROM rides WHERE route_id = ? AND completed = 1 ORDER BY id DESC LIMIT 1
-                """, new String[] {rideRouteId(id)})) {
+    RideRecording.PreviousRides previousRides(String id) {
+        SQLiteDatabase db = getReadableDatabase();
+        String key = rideRouteId(id);
+        return new RideRecording.PreviousRides(completedRide(db, key, "id DESC"),
+            completedRide(db, key, "duration ASC, id DESC"));
+    }
+
+    private RideRecording.Result completedRide(SQLiteDatabase db, String key, String order) {
+        try (var row = db.rawQuery("""
+                SELECT duration, watts, pulse, trace FROM rides
+                WHERE id = (
+                    SELECT id FROM rides WHERE route_id = ? AND completed = 1 ORDER BY %s LIMIT 1
+                )
+                """.formatted(order), new String[] {key})) {
             if (!row.moveToFirst()) return null;
             Integer watts = row.isNull(1) ? null : row.getInt(1);
             Integer pulse = row.isNull(2) ? null : row.getInt(2);
@@ -161,13 +171,15 @@ final class RouteLibrary extends SQLiteOpenHelper {
     List<SavedRide> savedRides(String id) {
         List<SavedRide> rides = new ArrayList<>();
         try (var row = getReadableDatabase().rawQuery("""
-                SELECT saved_at, completed, duration, meters, watts, pulse, kilojoules
+                SELECT saved_at, completed, duration, meters, watts, pulse, kilojoules, power_zone_times
                 FROM rides WHERE route_id = ? ORDER BY id DESC
                 """, new String[] {rideRouteId(id)})) {
             while (row.moveToNext()) {
-                rides.add(new SavedRide(row.getLong(0), row.getInt(1) != 0, row.getLong(2), row.getDouble(3),
+                long duration = row.getLong(2);
+                rides.add(new SavedRide(row.getLong(0), row.getInt(1) != 0, duration, row.getDouble(3),
                     row.isNull(4) ? null : row.getInt(4), row.isNull(5) ? null : row.getInt(5),
-                    row.isNull(6) ? null : row.getDouble(6)));
+                    row.isNull(6) ? null : row.getDouble(6),
+                    RideRecording.PowerZoneTimes.restore(row.getString(7), duration)));
             }
         }
         return rides;
@@ -184,6 +196,7 @@ final class RouteLibrary extends SQLiteOpenHelper {
         values.put("watts", result.watts());
         values.put("pulse", result.pulse());
         values.put("kilojoules", kilojoules);
+        if (result.powerZoneTimes() != null) values.put("power_zone_times", result.powerZoneTimes().serialize());
         values.put("trace", result.trace());
         SQLiteDatabase db = getWritableDatabase();
         db.beginTransaction();

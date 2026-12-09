@@ -13,11 +13,13 @@ Komoot-Strecken werden als GPX-Datei importiert. Komoot verlangt für den Export
 
 Bei Strecken mit Höhendaten zeigt das Höhenprofil den nächsten Anstieg mit Entfernung, Länge und durchschnittlicher Steigung. **1 km** zeigt den nächsten Kilometer ab der aktuellen Position. GPX-Dateien ohne Höhenwerte lassen sich mit flachem Profil abfahren.
 
-Unter **Einstellungen → Anzeige → Herzfrequenzbereiche** kannst du aus Maximal- und Ruhepuls fünf Pulsbereiche berechnen und die vier Untergrenzen anpassen. Nach dem Speichern zeigt die Pulszahl während der Fahrt die Farbe des aktuellen Bereichs. Mit **Bereiche zurücksetzen** kehrt die Pulsanzeige zur Standardfarbe zurück.
+Unter **Einstellungen → Fahrprofil → Herzfrequenzbereiche** kannst du aus Maximal- und Ruhepuls fünf Pulsbereiche berechnen und die vier Untergrenzen anpassen. Nach dem Speichern zeigt die Pulszahl während der Fahrt die Farbe des aktuellen Bereichs. Mit **Bereiche zurücksetzen** kehrt die Pulsanzeige zur Standardfarbe zurück.
+
+Unter **Einstellungen → Fahrprofil → Leistungszonen** kannst du eine FTP in Watt eingeben und fünf, sechs oder sieben Bereiche berechnen. Die Untergrenzen lassen sich vor dem Speichern direkt anpassen. Mit weniger Zonen fasst die App die oberen Bereiche zusammen. Die beim Start eingestellten Zonen bestimmen die Farbe der Wattzahl und die erfasste Zeit pro Bereich. Während der Fahrt zeigt der Balken zwischen den Messwerten die Zeitanteile von der niedrigsten bis zur höchsten Zone. Die Zeiten stehen im Fahrergebnis. Änderungen während einer Fahrt gelten ab der nächsten Fahrt.
 
 Im Ziel siehst du die Fahrtstatistik und wählst **Speichern** oder **Löschen**. Bei **☰ → Fahrt beenden** oder beim Wechsel zu einer anderen GPX-Strecke kannst du die Abfrage zusätzlich abbrechen und die bisherige Fahrt fortsetzen. Unter **☰ → Gespeicherte Fahrten** findest du die gespeicherten Fahrten der geöffneten Strecke, einschließlich Teilfahrten.
 
-Bei einer erneut gefahrenen Tour zeigt ein violetter Punkt auf der Karte die Position der letzten gespeicherten Fahrt an, die das Ziel erreicht hat. Unter **Einstellungen → Anzeige** lässt sich der Geist ausblenden. Im Ziel werden Fahrzeit, Durchschnittsleistung und durchschnittlicher Puls verglichen. Die Hintergrundkarte lädt sichtbare Kartenkacheln über das Internet.
+Unter **Einstellungen → Anzeige → Geist anzeigen** kannst du **Letzte Fahrt** oder **Schnellste Fahrt** wählen. Der violette Punkt auf der Karte zeigt die Position dieser Fahrt zur gleichen Fahrzeit. Für den Geist zählen die gespeicherten Fahrten bis ins Ziel auf der aktuell geöffneten Strecke. Im Ziel werden Fahrzeit, Durchschnittsleistung und durchschnittlicher Puls mit der letzten Fahrt verglichen. Die Hintergrundkarte lädt sichtbare Kartenkacheln über das Internet.
 
 Bei einem Zwift Ride V2 ab Firmware 1.3 kann es nötig sein, die Lenkerknöpfe zuerst in der Zwift-App zu verbinden. Danach Zwift schließen und erneut in GPX Ride suchen. [BikeControl – Hinweise zum Zwift Ride V2](https://bikecontrol.app/blog/zwift-click-v2-with-other-trainer-apps/)
 

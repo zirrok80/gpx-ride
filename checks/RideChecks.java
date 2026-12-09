@@ -4,6 +4,7 @@ import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.HexFormat;
+import java.util.List;
 
 public final class RideChecks {
     public static void main(String[] args) throws Exception {
@@ -70,6 +71,10 @@ public final class RideChecks {
         BikeProtocol.Metrics ftms = BikeProtocol.ftmsMetrics(hex("4400e803b000ed00"), new BikeProtocol.Metrics(0, 0));
         require(ftms != null && ftms.watts() == 237 && ftms.cadence() == 88, "FTMS instant metrics");
         require(BikeProtocol.ftmsMetrics(hex("4400e803b0"), ftms) == null, "truncated FTMS packet");
+        BikeProtocol.Metrics cadenceOnly = BikeProtocol.ftmsMetrics(hex("0400e803b000"), ftms);
+        BikeProtocol.Metrics coasting = BikeProtocol.ftmsMetrics(hex("4400e803b0000000"), ftms);
+        require(cadenceOnly != null && !cadenceOnly.hasPower() && coasting != null && coasting.hasPower()
+            && coasting.watts() == 0, "FTMS distinguishes missing power from measured zero watts");
         require(BikeProtocol.heartRate(hex("0095")) == 149, "8-bit heart-rate measurement");
         require(BikeProtocol.heartRate(hex("070201")) == 258, "16-bit heart-rate measurement");
         require(BikeProtocol.heartRate(hex("16952a03")) == 149, "heart rate with skin contact and an RR interval");
@@ -88,6 +93,17 @@ public final class RideChecks {
             && restoredZones.zoneFor(129).name().equals("Kardio"), "manual heart-rate boundaries persist");
         require(HeartRateZones.restore(null) == null && HeartRateZones.restore("170,50,111,111,145,163") == null
             && HeartRateZones.restore("50,170,111,129,145,163") == null, "absent or invalid profile is ignored");
+
+        PowerZones powerZones = PowerZones.automatic(268, 6);
+        require(powerZones.serialize().equals("268,151,204,244,285,325"), "six-zone FTP limits match the reference");
+        require(PowerZones.automatic(268, 5).serialize().equals("268,151,204,244,285")
+            && PowerZones.automatic(268, 7).lower(6) == 405, "five zones consolidate the top levels, seven split out sprint");
+        PowerZones customPower = PowerZones.manual(268, new int[] {150, 200, 245, 285, 325});
+        PowerZones restoredPower = PowerZones.restore(customPower.serialize());
+        require(restoredPower != null && restoredPower.ftp == 268 && restoredPower.count() == 6
+            && restoredPower.lower(2) == 200 && !restoredPower.matchesAutomatic(), "custom watt limits survive storage");
+        require(PowerZones.restore(null) == null && PowerZones.restore("268,150,150,245,285") == null
+            && PowerZones.restore("268,150,200") == null, "absent or invalid power-zone profiles are ignored");
         BikeProtocol.Metrics zwift = BikeProtocol.zwiftMetrics(hex("0308be01105018bd06200028e2ba01308beb01"));
         require(zwift != null && zwift.watts() == 190 && zwift.cadence() == 80, "Zwift instant metrics");
         require(Arrays.equals(BikeProtocol.ftmsGrade(-5), hex("1100000cfe2822")), "FTMS signed slope bytes");
@@ -118,13 +134,38 @@ public final class RideChecks {
         RideRecording.Result restored = RideRecording.Result.fromTrace(3_000, 80, 125, result.trace());
         require(result.equals(restored), "comparison replay round trip");
         require(RideRecording.Result.fromTrace(3_000, 80, 125, new byte[17]) == null, "invalid replay is ignored");
+        require(result.powerZoneTimes() == null, "rides without configured zones have no zone distribution");
+
+        RideRecording.Result faster = new RideRecording().finish(2_000, 14);
+        RideRecording.Result tied = new RideRecording().finish(2_000, 14);
+        var previous = RideRecording.PreviousRides.EMPTY.withCompletedRide(faster).withCompletedRide(result);
+        require(previous.last() == result && previous.fastest() == faster,
+            "a slower finish updates the last ride while preserving the fastest ride");
+        previous = previous.withCompletedRide(tied);
+        require(previous.last() == tied && previous.fastest() == tied, "ties use the most recent completed ride");
+        var newBest = RideRecording.PreviousRides.EMPTY.withCompletedRide(result).withCompletedRide(faster);
+        require(newBest.last() == faster && newBest.fastest() == faster, "a faster finish updates both ride references");
+
+        RideRecording zoned = new RideRecording(powerZones);
+        zoned.update(1_000, 1_000, 3, 0, 0);
+        zoned.update(1_200, 200, 4, 151, 0);
+        zoned.update(1_300, 100, 5, 203, 0);
+        zoned.update(1_800, 500, 6, null, 0);
+        zoned.update(2_100, 300, 8, 325, 0);
+        RideRecording.PowerZoneTimes zoneTimes = zoned.finish(2_100, 8).powerZoneTimes();
+        require(zoneTimes != null && zoneTimes.milliseconds().equals(List.of(1_000L, 300L, 0L, 0L, 0L, 300L)),
+            "zone times include measured zero, use inclusive lower bounds, and skip missing samples");
+        RideRecording.PowerZoneTimes restoredTimes = RideRecording.PowerZoneTimes.restore(zoneTimes.serialize(), 2_100);
+        require(restoredTimes != null && restoredTimes.serialize().equals(zoneTimes.serialize())
+            && RideRecording.PowerZoneTimes.restore(zoneTimes.serialize(), 1_599) == null,
+            "zone times keep the original bounds and reject counts longer than the ride");
 
         RideRecording longRide = new RideRecording();
         for (int i = 1; i <= 20_000; i++) longRide.update(i * 1_000L, 1_000, i * 5, 120, 0);
         RideRecording.Result longResult = longRide.finish(20_000_000L, 100_000);
         require(longResult.samples().size() <= 4_097 && longResult.distanceAt(15_000_000L) == 75_000,
             "long ride stays bounded and can be replayed");
-        System.out.println("GPX, Anstiege, Fahrphysik, Fahrtvergleich, Pulsbereiche und BLE-Pakete geprüft.");
+        System.out.println("GPX, Anstiege, Fahrphysik, Fahrtvergleich, Pulsbereiche, Leistungszonen und BLE-Pakete geprüft.");
     }
 
     private static Route route(String xml) throws Exception {

@@ -12,7 +12,11 @@ final class BikeProtocol {
     private static final int HARDER = 0x6000;
     private static final int SHIFT_BITS = EASIER | HARDER;
 
-    record Metrics(int watts, double cadence) {}
+    record Metrics(int watts, double cadence, boolean hasPower) {
+        Metrics(int watts, double cadence) {
+            this(watts, cadence, true);
+        }
+    }
 
     static Integer heartRate(byte[] packet) {
         if (packet.length < 2) return null;
@@ -55,7 +59,7 @@ final class BikeProtocol {
             if ((flags & (1 << 5)) != 0) data.getShort();    // Resistance
             if ((flags & (1 << 6)) != 0) watts = data.getShort();
             if ((flags & 0x44) == 0 || watts > 4_000 || cadence > 300) return null;
-            return new Metrics(Math.max(0, watts), cadence);
+            return new Metrics(Math.max(0, watts), cadence, (flags & (1 << 6)) != 0);
         } catch (java.nio.BufferUnderflowException e) {
             return null;
         }

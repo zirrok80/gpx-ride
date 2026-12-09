@@ -46,6 +46,8 @@ import android.widget.Button;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
+import android.widget.RadioButton;
+import android.widget.RadioGroup;
 import android.widget.ScrollView;
 import android.widget.Switch;
 import android.widget.TextView;
@@ -55,6 +57,7 @@ import de.gpxride.BikeBluetooth.DeviceKind;
 import java.io.IOException;
 import java.io.InputStream;
 import java.text.DateFormat;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Date;
 import java.util.EnumMap;
@@ -64,6 +67,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.function.IntUnaryOperator;
 
 public final class MainActivity extends Activity implements BikeBluetooth.Listener {
     private static final int AMBER = 0xfff1c888;
@@ -71,7 +75,12 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
     private static final int BT_PERMISSION = 2;
     private static final int ENABLE_BT = 3;
     private static final long HEART_RATE_TIMEOUT_MS = 5_000;
+    private static final long POWER_TIMEOUT_MS = 2_500;
     private static final String HEART_RATE_ZONES_KEY = "heartRateZones";
+    private static final String POWER_ZONES_KEY = "powerZones";
+    private static final String FASTEST_GHOST_KEY = "fastestGhost";
+    private static final String LAST_RIDE = "Letzte Fahrt";
+    private static final String FASTEST_RIDE = "Schnellste Fahrt";
 
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final ExecutorService fileReader = Executors.newSingleThreadExecutor();
@@ -85,6 +94,7 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
     private ScrollView landscapeData, settingsScroll, libraryScroll;
     private RouteMap map;
     private ElevationView elevation;
+    private PowerZoneBar powerZoneBar;
     private View mapReadout, mapControls, mapCredits, mapEmpty;
     private TextView title, summary, positionLabel, routeMetrics, notice, profileInfo, climbInfo;
     private Button settingsButton, settingsDemo, settingsFinish, settingsHistory;
@@ -96,6 +106,8 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
     private TextView heartRateValue;
     private HeartRateZones heartRateZones;
     private HeartRateEditor heartRateEditor;
+    private PowerZones powerZones;
+    private PowerZoneEditor powerZoneEditor;
     private LinearLayout comparisonRow;
     private TextView comparisonInfo;
     private Button comparisonResult;
@@ -107,14 +119,16 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
     private boolean dummyMode;
     private boolean profileDetail;
     private boolean showGhost;
+    private boolean fastestGhost;
     private DeviceKind pendingDevice = DeviceKind.TRAINER;
     private int loadGeneration;
     private double mass, distance, speed;
-    private long elapsedMs, tickAt, startedAt, measurementAt;
+    private long elapsedMs, tickAt, startedAt, measurementAt, powerAt;
     private BikeProtocol.Metrics metrics = new BikeProtocol.Metrics(0, 0);
     private int gear = RidePhysics.DEFAULT_GEAR;
-    private int livePulse;
-    private RideRecording.Result referenceRide, finishedRide;
+    private int trainerWatts, livePulse;
+    private RideRecording.PreviousRides previousRides = RideRecording.PreviousRides.EMPTY;
+    private RideRecording.Result finishedRide;
     private boolean rideSaved;
     private AlertDialog rideDecision;
     private String trainerStatus = "Nicht verbunden";
@@ -129,7 +143,9 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         super.onCreate(state);
         prefs = getSharedPreferences("ride", MODE_PRIVATE);
         showGhost = prefs.getBoolean("showGhost", true);
+        fastestGhost = prefs.getBoolean(FASTEST_GHOST_KEY, false);
         heartRateZones = HeartRateZones.restore(prefs.getString(HEART_RATE_ZONES_KEY, null));
+        powerZones = PowerZones.restore(prefs.getString(POWER_ZONES_KEY, null));
         mass = prefs.getFloat("mass", (float) RidePhysics.DEFAULT_MASS);
         bluetooth = new BikeBluetooth(this, this);
         library = new RouteLibrary(this);
@@ -188,6 +204,8 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         root.addView(settingsPage, new FrameLayout.LayoutParams(-1, -1));
         heartRateEditor = new HeartRateEditor();
         root.addView(heartRateEditor.page, new FrameLayout.LayoutParams(-1, -1));
+        powerZoneEditor = new PowerZoneEditor();
+        root.addView(powerZoneEditor.page, new FrameLayout.LayoutParams(-1, -1));
         createLibrary();
         root.addView(libraryPage, new FrameLayout.LayoutParams(-1, -1));
         sizeColumns();
@@ -293,9 +311,15 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         live.addView(pace, weight(1));
         stats.addView(live);
 
+        FrameLayout separator = new FrameLayout(this);
         View divider = new View(this);
         divider.setBackgroundColor(OUTLINE);
-        stats.addView(divider, top(-1, dp(1), 7));
+        separator.addView(divider, new FrameLayout.LayoutParams(-1, dp(1)));
+        powerZoneBar = new PowerZoneBar(this);
+        powerZoneBar.setBackground(shape(OUTLINE, 3, 0));
+        powerZoneBar.setClipToOutline(true);
+        separator.addView(powerZoneBar, new FrameLayout.LayoutParams(-1, dp(6)));
+        stats.addView(separator, top(-1, -2, 7));
         LinearLayout totals = row();
         averagePowerValue = addMetric(totals, "Ø Watt", INK, 22);
         energyValue = addMetric(totals, "kJ", INK, 22);
@@ -350,6 +374,7 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         settingsScroll.setPadding(settingsMargin, dp(14), settingsMargin, dp(8));
         libraryScroll.setPadding(settingsMargin, dp(14), settingsMargin, dp(8));
         heartRateEditor.scroll.setPadding(settingsMargin, dp(14), settingsMargin, dp(8));
+        powerZoneEditor.scroll.setPadding(settingsMargin, dp(14), settingsMargin, dp(8));
         body.removeAllViews();
         landscapeData.removeAllViews();
         body.setOrientation(wide ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
@@ -411,7 +436,7 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         fileReader.execute(() -> {
             try {
                 RouteLibrary.Imported found = loader.load();
-                RideRecording.Result previous = loadRideReference(found.id());
+                RideRecording.PreviousRides previous = loadPreviousRides(found.id());
                 ui.post(() -> {
                     if (generation != loadGeneration) return;
                     importing = false;
@@ -421,7 +446,7 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
                         boolean useCurrentRide = Objects.equals(routeId, found.id()) && savedCompleteRide();
                         if (found.id() != null) rememberRoute(found.id());
                         while (visibleSubpage != null) hideSubpage();
-                        showRoute(found, useCurrentRide ? finishedRide : previous);
+                        showRoute(found, useCurrentRide ? previous.withCompletedRide(finishedRide) : previous);
                     });
                 });
             } catch (Exception e) {
@@ -447,12 +472,12 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         });
     }
 
-    private RideRecording.Result loadRideReference(String id) {
+    private RideRecording.PreviousRides loadPreviousRides(String id) {
         try {
-            return library.lastRide(id);
+            return library.previousRides(id);
         } catch (RuntimeException e) {
             android.util.Log.w("GPXRide", "Could not read ride comparison", e);
-            return null;
+            return RideRecording.PreviousRides.EMPTY;
         }
     }
 
@@ -488,14 +513,14 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         return "Importierte Strecke";
     }
 
-    private void showRoute(RouteLibrary.Imported selected, RideRecording.Result previous) {
+    private void showRoute(RouteLibrary.Imported selected, RideRecording.PreviousRides previous) {
         importing = false;
         Route value = selected.route();
         route = value;
         routeId = selected.id();
         demoRoute = routeId == null;
         resetRide();
-        referenceRide = previous;
+        previousRides = previous;
         title.setText(value.name);
         String heights = value.hasElevation ? format(" · %.0f hm", value.climb) : " · ohne Höhenwerte";
         summary.setText(format("%.1f km", value.length / 1000) + heights);
@@ -662,22 +687,39 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         massControls.addView(new View(this), weight(1));
         massControls.addView(button("Speichern", true, v -> saveMass()), start(dp(110), dp(46), 8));
         profile.addView(massControls, top(-1, -2, 10));
+        profile.addView(button("Leistungszonen", false, v -> powerZoneEditor.open()), top(-1, dp(44), 10));
+        profile.addView(button("Herzfrequenzbereiche", false, v -> heartRateEditor.open()), top(-1, dp(44), 4));
 
         LinearLayout display = settingsCard(content, "Anzeige", 12);
         Switch ghost = new Switch(this);
-        ghost.setText("Geist der letzten Fahrt");
+        ghost.setText("Geist anzeigen");
         ghost.setTextSize(15);
         ghost.setTextColor(INK);
         ghost.setMinHeight(dp(48));
         ghost.setSwitchPadding(dp(8));
         ghost.setChecked(showGhost);
+        display.addView(ghost, top(-1, -2, 3));
+
+        RadioGroup ghostSource = new RadioGroup(this);
+        ghostSource.setOrientation(LinearLayout.HORIZONTAL);
+        RadioButton last = ghostOption(LAST_RIDE);
+        RadioButton fastest = ghostOption(FASTEST_RIDE);
+        ghostSource.addView(last, new RadioGroup.LayoutParams(0, -2, 1));
+        ghostSource.addView(fastest, new RadioGroup.LayoutParams(0, -2, 1));
+        ghostSource.check(fastestGhost ? fastest.getId() : last.getId());
+        ghostSource.setVisibility(showGhost ? View.VISIBLE : View.GONE);
+        ghostSource.setOnCheckedChangeListener((group, checked) -> {
+            fastestGhost = checked == fastest.getId();
+            prefs.edit().putBoolean(FASTEST_GHOST_KEY, fastestGhost).apply();
+            refreshComparison();
+        });
+        display.addView(ghostSource, top(-1, -2, 0));
         ghost.setOnCheckedChangeListener((view, enabled) -> {
             showGhost = enabled;
+            ghostSource.setVisibility(enabled ? View.VISIBLE : View.GONE);
             prefs.edit().putBoolean("showGhost", enabled).apply();
             refreshComparison();
         });
-        display.addView(ghost, top(-1, -2, 3));
-        display.addView(button("Herzfrequenzbereiche", false, v -> heartRateEditor.open()), top(-1, dp(44), 4));
 
         LinearLayout devices = settingsCard(content, "Bluetooth", 12);
         if (dummyMode) {
@@ -695,6 +737,16 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         }
     }
 
+    private RadioButton ghostOption(String label) {
+        RadioButton option = new RadioButton(this);
+        option.setId(View.generateViewId());
+        option.setText(label);
+        option.setTextSize(13);
+        option.setTextColor(INK);
+        option.setMinHeight(dp(44));
+        return option;
+    }
+
     private LinearLayout settingsCard(LinearLayout parent, String title, int margin) {
         LinearLayout card = column();
         card.setBackground(shape(SURFACE, 16, OUTLINE));
@@ -706,16 +758,138 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         return card;
     }
 
+    private EditText numberField(String hint) {
+        EditText field = new EditText(this);
+        field.setId(View.generateViewId());
+        field.setSingleLine(true);
+        field.setInputType(InputType.TYPE_CLASS_NUMBER);
+        field.setSelectAllOnFocus(true);
+        field.setTextSize(17);
+        field.setTextColor(INK);
+        field.setHintTextColor(DIM);
+        field.setHint(hint);
+        field.setPadding(dp(10), 0, dp(8), 0);
+        field.setBackground(shape(INSET, 10, OUTLINE));
+        return field;
+    }
+
+    private LinearLayout labeledField(String label, View field) {
+        LinearLayout view = column();
+        TextView title = text(label, 14, INK, true);
+        title.setLabelFor(field.getId());
+        view.addView(title);
+        view.addView(field, top(-1, dp(44), 4));
+        return view;
+    }
+
+    private static int positiveNumber(EditText field) {
+        try {
+            return Math.max(0, Integer.parseInt(field.getText().toString().trim()));
+        } catch (NumberFormatException e) {
+            return 0;
+        }
+    }
+
+    private final class ZoneLimitFields {
+        private final LinearLayout rows = column();
+        private final List<EditText> lowers = new ArrayList<>();
+        private final List<TextView> uppers = new ArrayList<>();
+        private boolean loading;
+        private boolean edited;
+        private final TextWatcher changes = new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence value, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence value, int start, int before, int count) {}
+            @Override public void afterTextChanged(Editable value) {
+                if (loading) return;
+                edited = true;
+                updateUpperBounds();
+            }
+        };
+
+        void clear() {
+            rows.removeAllViews();
+            lowers.clear();
+            uppers.clear();
+            edited = false;
+        }
+
+        void add(String zone, int shade, String unit) {
+            LinearLayout range = row();
+            range.setGravity(Gravity.CENTER_VERTICAL);
+            View color = new View(MainActivity.this);
+            color.setBackground(shape(shade, 4, 0));
+            range.addView(color, new LinearLayout.LayoutParams(dp(6), dp(26)));
+            TextView name = text(zone, 14, INK, true);
+            LinearLayout.LayoutParams nameSize = weight(1);
+            nameSize.setMarginStart(dp(10));
+            range.addView(name, nameSize);
+
+            if (uppers.isEmpty()) {
+                TextView zero = text("0", 16, DIM, false);
+                zero.setGravity(Gravity.CENTER);
+                range.addView(zero, new LinearLayout.LayoutParams(dp(64), -2));
+            } else {
+                EditText lower = numberField("—");
+                lower.setContentDescription(zone + " ab " + unit);
+                lower.setGravity(Gravity.CENTER);
+                lower.setPadding(dp(6), 0, dp(6), 0);
+                lower.addTextChangedListener(changes);
+                lowers.add(lower);
+                range.addView(lower, new LinearLayout.LayoutParams(dp(64), dp(42)));
+            }
+            TextView upper = text("", 14, DIM, false);
+            uppers.add(upper);
+            range.addView(upper, start(dp(62), -2, 8));
+            rows.addView(range, top(-1, dp(46), 4));
+        }
+
+        void load(IntUnaryOperator lowerBound, boolean manual) {
+            loading = true;
+            for (int i = 0; i < lowers.size(); i++) {
+                EditText field = lowers.get(i);
+                field.setText(lowerBound == null ? "" : Integer.toString(lowerBound.applyAsInt(i + 1)));
+                field.setError(null);
+            }
+            loading = false;
+            edited = manual;
+            updateUpperBounds();
+        }
+
+        private void updateUpperBounds() {
+            int previous = 0;
+            for (int i = 0; i < lowers.size(); i++) {
+                int next = positiveNumber(lowers.get(i));
+                uppers.get(i).setText(next > previous && (i == 0 || previous > 0) ? format("– %d", next - 1) : "–");
+                previous = next;
+            }
+            uppers.get(lowers.size()).setText(previous > 0 ? "– ∞" : "–");
+        }
+
+        int[] read() {
+            int[] result = new int[lowers.size()];
+            int previous = 0;
+            for (int i = 0; i < result.length; i++) {
+                EditText field = lowers.get(i);
+                field.setError(null);
+                int value = positiveNumber(field);
+                if (value <= previous) {
+                    field.setError("Die Untergrenzen müssen von Bereich zu Bereich steigen.");
+                    return null;
+                }
+                result[i] = value;
+                previous = value;
+            }
+            return result;
+        }
+    }
+
     private final class HeartRateEditor {
         private final LinearLayout page = createSubpage("Herzfrequenzbereiche", "Zurück zu den Einstellungen");
         private final ScrollView scroll = new ScrollView(MainActivity.this);
-        private final EditText maximum = pulseField("bpm");
-        private final EditText resting = pulseField("bpm");
-        private final EditText[] boundaries = new EditText[HeartRateZones.ZONES.size() - 1];
-        private final TextView[] upperBounds = new TextView[HeartRateZones.ZONES.size()];
+        private final EditText maximum = numberField("bpm");
+        private final EditText resting = numberField("bpm");
+        private final ZoneLimitFields limits = new ZoneLimitFields();
         private final Button reset;
-        private boolean fillingFields;
-        private boolean editedBoundaries;
 
         HeartRateEditor() {
             scroll.setClipToPadding(false);
@@ -725,53 +899,16 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
 
             LinearLayout values = settingsCard(content, "Pulswerte", 0);
             LinearLayout valueRow = row();
-            valueRow.addView(labeledPulseField("Maximalpuls", maximum), weight(1));
+            valueRow.addView(labeledField("Maximalpuls", maximum), weight(1));
             LinearLayout.LayoutParams restSize = weight(1);
             restSize.setMarginStart(dp(10));
-            valueRow.addView(labeledPulseField("Ruhepuls", resting), restSize);
+            valueRow.addView(labeledField("Ruhepuls", resting), restSize);
             values.addView(valueRow, top(-1, -2, 8));
             values.addView(button("Automatisch berechnen", false, v -> calculate()), top(-1, dp(44), 10));
 
             LinearLayout ranges = settingsCard(content, "Bereiche · bpm", 12);
-            for (int i = 0; i < upperBounds.length; i++) {
-                var zone = HeartRateZones.ZONES.get(i);
-                LinearLayout range = row();
-                range.setGravity(Gravity.CENTER_VERTICAL);
-                View color = new View(MainActivity.this);
-                color.setBackground(shape(zone.color(), 4, 0));
-                range.addView(color, new LinearLayout.LayoutParams(dp(6), dp(26)));
-                TextView name = text(zone.name(), 14, INK, true);
-                LinearLayout.LayoutParams nameSize = weight(1);
-                nameSize.setMarginStart(dp(10));
-                range.addView(name, nameSize);
-
-                if (i == 0) {
-                    TextView zero = text("0", 16, DIM, false);
-                    zero.setGravity(Gravity.CENTER);
-                    range.addView(zero, new LinearLayout.LayoutParams(dp(64), -2));
-                } else {
-                    EditText lower = pulseField("—");
-                    lower.setContentDescription(zone.name() + " ab bpm");
-                    lower.setGravity(Gravity.CENTER);
-                    lower.setPadding(dp(6), 0, dp(6), 0);
-                    boundaries[i - 1] = lower;
-                    range.addView(lower, new LinearLayout.LayoutParams(dp(64), dp(42)));
-                }
-                TextView upper = text("", 14, DIM, false);
-                upperBounds[i] = upper;
-                range.addView(upper, start(dp(62), -2, 8));
-                ranges.addView(range, top(-1, dp(46), 4));
-            }
-            TextWatcher changes = new TextWatcher() {
-                @Override public void beforeTextChanged(CharSequence value, int start, int count, int after) {}
-                @Override public void onTextChanged(CharSequence value, int start, int before, int count) {}
-                @Override public void afterTextChanged(Editable value) {
-                    if (fillingFields) return;
-                    editedBoundaries = true;
-                    updateUpperBounds();
-                }
-            };
-            for (EditText boundary : boundaries) boundary.addTextChangedListener(changes);
+            for (var zone : HeartRateZones.ZONES) limits.add(zone.name(), zone.color(), "bpm");
+            ranges.addView(limits.rows);
 
             content.addView(button("Speichern", true, v -> save()), top(-1, dp(46), 12));
             reset = button("Bereiche zurücksetzen", false, v -> {
@@ -782,30 +919,6 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
                 toast("Pulsbereiche zurückgesetzt.");
             });
             content.addView(reset, top(-1, dp(44), 8));
-        }
-
-        private EditText pulseField(String hint) {
-            EditText field = new EditText(MainActivity.this);
-            field.setId(View.generateViewId());
-            field.setSingleLine(true);
-            field.setInputType(InputType.TYPE_CLASS_NUMBER);
-            field.setSelectAllOnFocus(true);
-            field.setTextSize(17);
-            field.setTextColor(INK);
-            field.setHintTextColor(DIM);
-            field.setHint(hint);
-            field.setPadding(dp(10), 0, dp(8), 0);
-            field.setBackground(shape(INSET, 10, OUTLINE));
-            return field;
-        }
-
-        private LinearLayout labeledPulseField(String label, EditText field) {
-            LinearLayout view = column();
-            TextView title = text(label, 14, INK, true);
-            title.setLabelFor(field.getId());
-            view.addView(title);
-            view.addView(field, top(-1, dp(44), 4));
-            return view;
         }
 
         void open() {
@@ -820,41 +933,20 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
             resting.setText(saved == null ? "" : Integer.toString(saved.resting));
             maximum.setError(null);
             resting.setError(null);
-            showBoundaries(saved);
-            editedBoundaries = saved != null && !saved.matchesAutomatic();
+            limits.load(saved == null ? null : saved::lower, saved != null && !saved.matchesAutomatic());
             reset.setVisibility(saved == null ? View.GONE : View.VISIBLE);
-        }
-
-        private void showBoundaries(HeartRateZones zones) {
-            fillingFields = true;
-            for (int i = 0; i < boundaries.length; i++) {
-                boundaries[i].setText(zones == null ? "" : Integer.toString(zones.lower(i + 1)));
-                boundaries[i].setError(null);
-            }
-            fillingFields = false;
-            updateUpperBounds();
-        }
-
-        private void updateUpperBounds() {
-            for (int i = 0; i < boundaries.length; i++) {
-                int start = i == 0 ? 0 : readPulse(boundaries[i - 1]);
-                int next = readPulse(boundaries[i]);
-                upperBounds[i].setText(next > start && (i == 0 || start > 0) ? format("– %d", next - 1) : "–");
-            }
-            upperBounds[boundaries.length].setText(readPulse(boundaries[boundaries.length - 1]) > 0 ? "– ∞" : "–");
         }
 
         private void calculate() {
             var zones = collectZones(false);
             if (zones == null) return;
-            showBoundaries(zones);
-            editedBoundaries = false;
+            limits.load(zones::lower, false);
             hideKeyboard();
             page.requestFocus();
         }
 
         private void save() {
-            var zones = collectZones(editedBoundaries);
+            var zones = collectZones(limits.edited);
             if (zones == null) return;
             saveHeartRateZones(zones);
             hideSubpage();
@@ -864,8 +956,8 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         private HeartRateZones collectZones(boolean manual) {
             maximum.setError(null);
             resting.setError(null);
-            int max = readPulse(maximum);
-            int rest = readPulse(resting);
+            int max = positiveNumber(maximum);
+            int rest = positiveNumber(resting);
             if (max == 0 || rest == 0) {
                 if (max == 0) maximum.setError("Maximalpuls eingeben.");
                 if (rest == 0) resting.setError("Ruhepuls eingeben.");
@@ -883,28 +975,8 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
                     return null;
                 }
             }
-            int[] limits = new int[boundaries.length];
-            int previous = 0;
-            for (int i = 0; i < limits.length; i++) {
-                EditText boundary = boundaries[i];
-                boundary.setError(null);
-                int value = readPulse(boundary);
-                if (value <= previous) {
-                    boundary.setError("Die Untergrenzen müssen von Bereich zu Bereich steigen.");
-                    return null;
-                }
-                limits[i] = value;
-                previous = value;
-            }
-            return HeartRateZones.manual(max, rest, limits);
-        }
-
-        private int readPulse(EditText field) {
-            try {
-                return Math.max(0, Integer.parseInt(field.getText().toString().trim()));
-            } catch (NumberFormatException e) {
-                return 0;
-            }
+            int[] boundaries = limits.read();
+            return boundaries == null ? null : HeartRateZones.manual(max, rest, boundaries);
         }
     }
 
@@ -915,6 +987,142 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         else editor.putString(HEART_RATE_ZONES_KEY, zones.serialize());
         editor.apply();
         displayHeartRate(dummyMode ? (running ? dummyPulse() : 0) : livePulse);
+    }
+
+    private void savePowerZones(PowerZones zones) {
+        powerZones = zones;
+        var editor = prefs.edit();
+        if (zones == null) editor.remove(POWER_ZONES_KEY);
+        else editor.putString(POWER_ZONES_KEY, zones.serialize());
+        editor.apply();
+        refreshData();
+    }
+
+    private final class PowerZoneEditor {
+        private final LinearLayout page = createSubpage("Leistungszonen", "Zurück zu den Einstellungen");
+        private final ScrollView scroll = new ScrollView(MainActivity.this);
+        private final EditText ftp = numberField("W");
+        private final ZoneLimitFields limits = new ZoneLimitFields();
+        private final Button zoneCount, reset;
+        private PowerZones saved;
+        private int count = PowerZones.DEFAULT_COUNT;
+
+        PowerZoneEditor() {
+            scroll.setClipToPadding(false);
+            page.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+            LinearLayout content = column();
+            scroll.addView(content);
+
+            LinearLayout values = settingsCard(content, "Leistungsprofil", 0);
+            LinearLayout valueRow = row();
+            valueRow.addView(labeledField("FTP (Watt)", ftp), weight(1));
+            zoneCount = button("", false, v -> chooseCount());
+            zoneCount.setId(View.generateViewId());
+            LinearLayout.LayoutParams countSize = weight(1);
+            countSize.setMarginStart(dp(10));
+            valueRow.addView(labeledField("Zonenanzahl", zoneCount), countSize);
+            values.addView(valueRow, top(-1, -2, 8));
+            values.addView(button("Automatisch berechnen", false, v -> {
+                var zones = automaticZones(true);
+                if (zones != null) {
+                    limits.load(zones::lower, false);
+                    hideKeyboard();
+                    page.requestFocus();
+                }
+            }), top(-1, dp(44), 10));
+
+            LinearLayout ranges = settingsCard(content, "Bereiche · W", 12);
+            ranges.addView(limits.rows);
+            content.addView(button("Speichern", true, v -> save()), top(-1, dp(46), 12));
+            reset = button("Zonen zurücksetzen", false, v -> {
+                savePowerZones(null);
+                loadValues();
+                hideKeyboard();
+                page.requestFocus();
+                toast("Leistungszonen zurückgesetzt.");
+            });
+            content.addView(reset, top(-1, dp(44), 8));
+        }
+
+        void open() {
+            loadValues();
+            showSubpage(page);
+            scroll.scrollTo(0, 0);
+        }
+
+        private void loadValues() {
+            saved = powerZones;
+            ftp.setText(saved == null ? "" : Integer.toString(saved.ftp));
+            ftp.setError(null);
+            count = saved == null ? PowerZones.DEFAULT_COUNT : saved.count();
+            showZones(saved);
+            reset.setVisibility(saved == null ? View.GONE : View.VISIBLE);
+        }
+
+        private void chooseCount() {
+            hideKeyboard();
+            page.requestFocus();
+            List<Integer> choices = PowerZones.COUNTS;
+            String[] labels = new String[choices.size()];
+            for (int i = 0; i < labels.length; i++) labels[i] = format("%d Zonen", choices.get(i));
+            new AlertDialog.Builder(MainActivity.this).setTitle("Zonenanzahl")
+                .setSingleChoiceItems(labels, choices.indexOf(count), (dialog, selected) -> {
+                    dialog.dismiss();
+                    int next = choices.get(selected);
+                    if (next == count) return;
+                    count = next;
+                    int watts = positiveNumber(ftp);
+                    boolean useSaved = saved != null && saved.count() == count && saved.ftp == watts;
+                    showZones(useSaved ? saved : automaticZones(false));
+                })
+                .setNegativeButton("Abbrechen", null).show();
+        }
+
+        private void showZones(PowerZones zones) {
+            zoneCount.setText(format("%d ▾", count));
+            zoneCount.setContentDescription(format("Zonenanzahl wählen, aktuell %d", count));
+            limits.clear();
+            for (int i = 0; i < count; i++) {
+                var zone = PowerZones.zone(count, i);
+                limits.add(zone.name(), zone.color(), "W");
+            }
+            limits.load(zones == null ? null : zones::lower, zones != null && !zones.matchesAutomatic());
+        }
+
+        private PowerZones automaticZones(boolean showErrors) {
+            int watts = positiveNumber(ftp);
+            if (showErrors) ftp.setError(null);
+            if (watts == 0) {
+                if (showErrors) ftp.setError("FTP in Watt eingeben.");
+                return null;
+            }
+            try {
+                return PowerZones.automatic(watts, count);
+            } catch (IllegalArgumentException | ArithmeticException e) {
+                if (showErrors) ftp.setError("Für diesen FTP-Wert lassen sich keine eindeutigen Zonengrenzen berechnen.");
+                return null;
+            }
+        }
+
+        private void save() {
+            PowerZones zones;
+            if (limits.edited) {
+                ftp.setError(null);
+                int watts = positiveNumber(ftp);
+                if (watts == 0) {
+                    ftp.setError("FTP in Watt eingeben.");
+                    return;
+                }
+                int[] boundaries = limits.read();
+                zones = boundaries == null ? null : PowerZones.manual(watts, boundaries);
+            } else {
+                zones = automaticZones(true);
+            }
+            if (zones == null) return;
+            savePowerZones(zones);
+            hideSubpage();
+            toast("Leistungszonen gespeichert.");
+        }
     }
 
     private void addSettingsDevice(LinearLayout devices, String name, DeviceKind kind) {
@@ -957,7 +1165,7 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
 
     private void hideSubpage() {
         if (visibleSubpage == null) return;
-        if (visibleSubpage == heartRateEditor.page) {
+        if (visibleSubpage == heartRateEditor.page || visibleSubpage == powerZoneEditor.page) {
             hideKeyboard();
             showSubpage(settingsPage);
             refreshSettingsDevices();
@@ -1159,6 +1367,7 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
             refreshControls();
             return;
         }
+        if (elapsedMs == 0) rideRecording = new RideRecording(powerZones);
         feedback = "";
         running = true;
         startedAt = SystemClock.elapsedRealtime();
@@ -1187,7 +1396,7 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
                 refreshControls();
                 return;
             }
-            Integer watts = demoRide || now - measurementAt < 2_500 ? metrics.watts() : null;
+            Integer watts = measuredPower(now);
             speed = physics.advance(dt, watts == null ? 0 : watts, route.grade(distance), mass);
             distance = Math.min(route.length, distance + speed * dt);
             rideRecording.update(elapsedMs, Math.min(interval, 500), distance, watts, dummyMode ? dummyPulse() : livePulse);
@@ -1215,7 +1424,7 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
 
     private void resetRide() {
         pauseRide();
-        if (savedCompleteRide()) referenceRide = finishedRide;
+        if (savedCompleteRide()) previousRides = previousRides.withCompletedRide(finishedRide);
         finishedRide = null;
         rideSaved = false;
         rideRecording = new RideRecording();
@@ -1251,8 +1460,8 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         boolean completed = distance >= route.length;
         var result = finishedRide == null ? rideRecording.finish(elapsedMs, distance) : finishedRide;
         Double energy = result.watts() == null ? null : rideRecording.kilojoules();
-        LinearLayout details = rideResultView(result.duration(), distance, result.watts(), result.pulse(),
-            energy, completed ? referenceRide : null);
+        View details = rideResultView(result.duration(), distance, result.watts(), result.pulse(),
+            energy, result.powerZoneTimes(), completed ? previousRides.last() : null);
         AlertDialog.Builder builder = new AlertDialog.Builder(this).setTitle("Fahrt speichern?")
             .setView(details)
             .setCancelable(canCancel)
@@ -1322,14 +1531,24 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
     @Override public void metrics(BikeProtocol.Metrics value) {
         metrics = value;
         measurementAt = SystemClock.elapsedRealtime();
+        if (value.hasPower()) {
+            trainerWatts = value.watts();
+            powerAt = measurementAt;
+            ui.removeCallbacks(expirePower);
+            ui.postDelayed(expirePower, POWER_TIMEOUT_MS);
+        }
         if (!running) refreshData();
     }
+
+    private final Runnable expirePower = this::refreshData;
 
     @Override public void trainer(String status, boolean ready) {
         trainerStatus = status;
         trainerReady = ready;
         if (!ready) {
             measurementAt = 0;
+            powerAt = 0;
+            ui.removeCallbacks(expirePower);
             if (running && !demoRide) pauseRide();
         }
         refreshControls();
@@ -1439,10 +1658,12 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
 
     private void refreshData() {
         if (powerValue == null) return;
-        boolean measurement = running && demoRide ||
-            trainerReady && measurementAt != 0 && SystemClock.elapsedRealtime() - measurementAt < 2_500;
-        powerValue.setText(measurement ? format("%d", metrics.watts()) : "—");
-        cadenceValue.setText(measurement ? format("%.0f", metrics.cadence()) : "—");
+        long now = SystemClock.elapsedRealtime();
+        displayPower(measuredPower(now));
+        powerZoneBar.update(running ? rideRecording : null);
+        boolean cadenceAvailable = running && demoRide
+            || trainerReady && measurementAt > 0 && now - measurementAt < POWER_TIMEOUT_MS;
+        cadenceValue.setText(cadenceAvailable ? format("%.0f", metrics.cadence()) : "—");
         Integer average = rideRecording.averageWatts();
         averagePowerValue.setText(average == null ? "—" : format("%d", average));
         energyValue.setText(average == null ? "—" : format("%.1f", rideRecording.kilojoules()));
@@ -1465,8 +1686,24 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         refreshComparison();
     }
 
+    private void displayPower(Integer watts) {
+        boolean rideInProgress = running || elapsedMs > 0 && finishedRide == null;
+        PowerZones zones = rideInProgress ? rideRecording.powerZones : powerZones;
+        var zone = watts != null && zones != null ? PowerZones.zone(zones.count(), zones.indexFor(watts)) : null;
+        powerValue.setText(watts == null ? "—" : format("%d", watts));
+        powerValue.setTextColor(zone == null ? INK : zone.color());
+        powerValue.setContentDescription(zone == null ? null : format("%d Watt, %s", watts, zone.name()));
+    }
+
+    private Integer measuredPower(long now) {
+        if (running && demoRide) return metrics.watts();
+        return trainerReady && powerAt > 0 && now - powerAt < POWER_TIMEOUT_MS ? trainerWatts : null;
+    }
+
     private void refreshComparison() {
-        if (finishedRide == null && (!showGhost || referenceRide == null)) {
+        RideRecording.Result ghostRide = fastestGhost ? previousRides.fastest() : previousRides.last();
+        String ghostLabel = fastestGhost ? FASTEST_RIDE : LAST_RIDE;
+        if (finishedRide == null && (!showGhost || ghostRide == null)) {
             comparisonRow.setVisibility(View.GONE);
             map.comparison(Double.NaN);
             return;
@@ -1475,22 +1712,22 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         comparisonResult.setVisibility(finishedRide == null ? View.GONE : View.VISIBLE);
         if (finishedRide != null) {
             if (distance < route.length) comparisonInfo.setText("Fahrt beendet");
-            else comparisonInfo.setText(referenceRide == null ? "Fahrt abgeschlossen" : timeDifference());
+            else comparisonInfo.setText(previousRides.last() == null ? "Fahrt abgeschlossen" : timeDifference());
             map.comparison(Double.NaN);
         } else if (elapsedMs == 0) {
-            comparisonInfo.setText("Letzte Fahrt · " + duration(referenceRide.duration()));
+            comparisonInfo.setText(ghostLabel + " · " + duration(ghostRide.duration()));
             map.comparison(Double.NaN);
         } else {
-            double ghost = referenceRide.distanceAt(elapsedMs);
+            double ghost = ghostRide.distanceAt(elapsedMs);
             map.comparison(ghost);
             double gap = ghost - distance;
-            comparisonInfo.setText(Math.abs(gap) < 3 ? "Letzte Fahrt · gleichauf"
-                : format("Letzte Fahrt · %s %s", shortDistance(Math.abs(gap)), gap > 0 ? "voraus" : "zurück"));
+            comparisonInfo.setText(Math.abs(gap) < 3 ? ghostLabel + " · gleichauf"
+                : format("%s · %s %s", ghostLabel, shortDistance(Math.abs(gap)), gap > 0 ? "voraus" : "zurück"));
         }
     }
 
     private String timeDifference() {
-        long gap = finishedRide.duration() - referenceRide.duration();
+        long gap = finishedRide.duration() - previousRides.last().duration();
         long seconds = Math.round(Math.abs(gap) / 1_000.0);
         if (seconds == 0) return "Gleiche Zeit wie zuletzt";
         String difference = seconds < 60 ? format("%d s", seconds) : duration(seconds * 1_000);
@@ -1503,10 +1740,10 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
             showRideDecision(false, null);
             return;
         }
-        var comparison = distance >= route.length ? referenceRide : null;
+        var comparison = distance >= route.length ? previousRides.last() : null;
         Double energy = finishedRide.watts() == null ? null : rideRecording.kilojoules();
-        LinearLayout result = rideResultView(finishedRide.duration(), distance, finishedRide.watts(),
-            finishedRide.pulse(), energy, comparison);
+        View result = rideResultView(finishedRide.duration(), distance, finishedRide.watts(),
+            finishedRide.pulse(), energy, finishedRide.powerZoneTimes(), comparison);
         new AlertDialog.Builder(this).setTitle(comparison == null ? "Gespeicherte Fahrt" : "Fahrtvergleich")
             .setView(result).setPositiveButton("Schließen", null).show();
     }
@@ -1533,8 +1770,8 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
                     new AlertDialog.Builder(this).setTitle("Gespeicherte Fahrten")
                         .setItems(entries, (dialog, index) -> {
                             var ride = rides.get(index);
-                            LinearLayout details = rideResultView(ride.duration(), ride.meters(), ride.watts(),
-                                ride.pulse(), ride.kilojoules(), null);
+                            View details = rideResultView(ride.duration(), ride.meters(), ride.watts(),
+                                ride.pulse(), ride.kilojoules(), ride.powerZoneTimes(), null);
                             new AlertDialog.Builder(this).setTitle(entries[index]).setView(details)
                                 .setPositiveButton("Schließen", null).show();
                         })
@@ -1549,8 +1786,8 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         });
     }
 
-    private LinearLayout rideResultView(long elapsed, double meters, Integer watts, Integer pulse,
-                                       Double energy, RideRecording.Result comparison) {
+    private View rideResultView(long elapsed, double meters, Integer watts, Integer pulse,
+                                Double energy, RideRecording.PowerZoneTimes zoneTimes, RideRecording.Result comparison) {
         LinearLayout result = column();
         result.setPadding(dp(18), dp(8), dp(18), dp(14));
         if (comparison != null) addResultRow(result, "", "Diese Fahrt", "Letzte Fahrt");
@@ -1559,7 +1796,25 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         addResultRow(result, "Ø Watt", displayMetric(watts), comparison == null ? null : displayMetric(comparison.watts()));
         addResultRow(result, "Ø Puls", displayMetric(pulse), comparison == null ? null : displayMetric(comparison.pulse()));
         addResultRow(result, "Arbeit", energy == null ? "—" : format("%.1f kJ", energy), comparison == null ? null : "");
-        return result;
+        if (zoneTimes != null) addPowerZoneTimes(result, zoneTimes);
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(result);
+        return scroll;
+    }
+
+    private void addPowerZoneTimes(LinearLayout result, RideRecording.PowerZoneTimes zoneTimes) {
+        TextView heading = text("Leistungszonen", 15, INK, true);
+        heading.setAccessibilityHeading(true);
+        result.addView(heading, top(-1, -2, 16));
+        int count = zoneTimes.zones().count();
+        for (int i = 0; i < count; i++) {
+            long time = zoneTimes.milliseconds().get(i);
+            var zone = PowerZones.zone(count, i);
+            LinearLayout values = row();
+            values.addView(text(zone.name(), 13, zone.color(), false), weight(1));
+            values.addView(text(time > 0 && time < 1_000 ? "< 1 s" : duration(time), 13, INK, true));
+            result.addView(values, top(-1, -2, 9));
+        }
     }
 
     private static String resultDistance(double meters) {
