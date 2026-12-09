@@ -125,9 +125,9 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
     private TextView windText, windCredit;
     private TextView title, summary, positionLabel, routeMetrics, notice, profileInfo, climbInfo;
     private TextView resultSubtitle;
-    private Button settingsButton, settingsDemo, settingsFinish, settingsHistory;
+    private Button settingsButton, settingsDemo, settingsHistory;
     private EditText massInput;
-    private Button mainAction;
+    private Button mainAction, stopAction;
     private Drawable playIcon, pauseIcon;
     private Drawable startActionBackground, idleActionBackground;
     private GradientDrawable startActionShape;
@@ -353,10 +353,21 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         startActionPulse.setDuration(1_800);
         startActionPulse.setRepeatCount(2);
         startActionPulse.addUpdateListener(animation -> startActionShape.setStroke(dp(2), (int) animation.getAnimatedValue()));
-        FrameLayout.LayoutParams actionSize = new FrameLayout.LayoutParams(dp(44), dp(44), Gravity.START | Gravity.BOTTOM);
+        LinearLayout rideActions = row();
+        rideActions.addView(mainAction, new LinearLayout.LayoutParams(dp(44), dp(44)));
+        stopAction = mapButton("", "Fahrt beenden", v -> {
+            if (canEndPausedRide()) showRideDecision(true, null);
+        });
+        stopAction.setForegroundGravity(Gravity.CENTER);
+        stopAction.setTooltipText("Fahrt beenden");
+        Path stop = new Path();
+        stop.addRoundRect(3, 3, 17, 17, 1, 1, Path.Direction.CW);
+        stopAction.setForeground(centeredIcon(stop, 20));
+        rideActions.addView(stopAction, start(dp(44), dp(44), 6));
+        FrameLayout.LayoutParams actionSize = new FrameLayout.LayoutParams(-2, -2, Gravity.START | Gravity.BOTTOM);
         actionSize.setMarginStart(dp(10));
         actionSize.bottomMargin = dp(28);
-        surface.addView(mainAction, actionSize);
+        surface.addView(rideActions, actionSize);
 
         mapEmpty = button("GPX öffnen", true, v -> chooseGpx());
         surface.addView(mapEmpty, new FrameLayout.LayoutParams(dp(144), dp(46), Gravity.CENTER));
@@ -751,15 +762,8 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         LinearLayout content = column();
         settingsScroll.addView(content);
 
-        content.addView(button("GPX öffnen", false, v -> chooseGpx()), top(-1, dp(46), 0));
-        settingsFinish = button("Fahrt beenden", false, v -> {
-            pauseRide();
-            hideSubpage();
-            showRideDecision(true, null);
-        });
-        content.addView(settingsFinish, top(-1, dp(46), 8));
-        settingsHistory = button("Gespeicherte Fahrten", false, v -> showSavedRides());
-        content.addView(settingsHistory, top(-1, dp(46), 8));
+        settingsHistory = button("Aktivitäten", false, v -> showSavedRides());
+        content.addView(settingsHistory, top(-1, dp(46), 0));
         content.addView(button("Statistiken", false, v -> showStatistics()), top(-1, dp(46), 8));
         content.addView(button("Fahrprofil", false, v -> {
             showSavedMass();
@@ -1369,8 +1373,6 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
 
     private void refreshSettingsDevices() {
         if (settingsPage.getVisibility() != View.VISIBLE) return;
-        settingsFinish.setVisibility(elapsedMs > 0 && finishedRide == null ? View.VISIBLE : View.GONE);
-        settingsFinish.setEnabled(!importing);
         settingsHistory.setVisibility(route == null ? View.GONE : View.VISIBLE);
         settingsDevices.forEach((kind, row) -> {
             String status = switch (kind) {
@@ -1794,6 +1796,7 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         mapControls.setVisibility(mapVisibility);
         mapCredits.setVisibility(mapVisibility);
         mainAction.setVisibility(importing ? View.VISIBLE : mapVisibility);
+        stopAction.setVisibility(canEndPausedRide() ? View.VISIBLE : View.GONE);
         profileZoom.setVisibility(route != null && route.hasElevation ? View.VISIBLE : View.GONE);
         elevation.setVisibility(route != null && route.hasElevation ? View.VISIBLE : View.GONE);
         mapEmpty.setVisibility(route == null ? View.VISIBLE : View.GONE);
@@ -1963,6 +1966,10 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
 
     private boolean rideInProgress() {
         return running || (elapsedMs > 0 && finishedRide == null);
+    }
+
+    private boolean canEndPausedRide() {
+        return route != null && !importing && !running && rideInProgress();
     }
 
     private void displayPower(Integer watts) {
@@ -2161,7 +2168,7 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
     }
 
     private void createSavedRidesPage() {
-        savedRidesPage = createSubpage("Gespeicherte Fahrten", "Zurück zu den Einstellungen");
+        savedRidesPage = createSubpage("Aktivitäten", "Zurück zu den Einstellungen");
         savedRidesScroll = subpageScroll(savedRidesPage);
         savedRidesList = column();
         savedRidesList.setPadding(0, 0, 0, dp(8));
@@ -2179,7 +2186,7 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         Route selectedRoute = route;
         String selectedId = routeId;
         savedRidesList.removeAllViews();
-        TextView status = text("Fahrten werden geladen …", 15, DIM, false);
+        TextView status = text("Aktivitäten werden geladen …", 15, DIM, false);
         savedRidesList.addView(status, top(-1, -2, 12));
         fileReader.execute(() -> {
             try {
@@ -2187,7 +2194,7 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
                 ui.post(() -> {
                     if (isDestroyed() || route != selectedRoute || status.getParent() != savedRidesList) return;
                     if (rides.isEmpty()) {
-                        status.setText("Für diese Strecke gibt es noch keine gespeicherten Fahrten.");
+                        status.setText("Für diese Strecke gibt es noch keine Aktivitäten.");
                     } else {
                         renderSavedRides(selectedRoute.name, rides);
                     }
@@ -2196,7 +2203,7 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
                 android.util.Log.w("GPXRide", "Could not read saved rides", e);
                 ui.post(() -> {
                     if (!isDestroyed() && route == selectedRoute && status.getParent() == savedRidesList) {
-                        status.setText("Gespeicherte Fahrten konnten nicht geladen werden.");
+                        status.setText("Aktivitäten konnten nicht geladen werden.");
                     }
                 });
             }
