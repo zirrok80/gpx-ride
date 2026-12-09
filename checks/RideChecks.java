@@ -145,10 +145,41 @@ public final class RideChecks {
         require(result.watts() == 80 && result.pulse() == 125, "weighted averages skip missing measurements");
         require(result.distanceAt(1_500) == 7 && result.distanceAt(10_000) == 14, "comparison replay interpolation");
         RideRecording.Result restored = RideRecording.Result.fromTrace(3_000, 80, 125, result.trace());
-        require(result.equals(restored), "comparison replay round trip");
+        require(restored != null && result.samples().equals(restored.samples())
+            && result.watts().equals(restored.watts()) && result.pulse().equals(restored.pulse()),
+            "comparison replay round trip");
+        require(restored.heartRate() == null, "legacy replay does not contain a pulse histogram");
         require(RideRecording.Result.fromTrace(3_000, 80, 125, new byte[17]) == null, "invalid replay is ignored");
         require(result.powerZoneTimes() == null, "rides without configured zones have no zone distribution");
+        var powerDistribution = result.powerDistribution();
+        require(powerDistribution != null && powerDistribution.total == 2_000
+            && powerDistribution.timeInBins(0, 1) == 1_000 && powerDistribution.timeInBins(6, 7) == 1_000,
+            "power histogram works without zones, keeps measured zero, and skips missing power");
+        var savedDistribution = PowerDistribution.restore(powerDistribution.encode(), result.duration());
+        require(savedDistribution != null && savedDistribution.bins() == 7 && savedDistribution.timeInBins(0, 7) == 2_000
+            && PowerDistribution.restore(powerDistribution.encode(), 1_999) == null,
+            "histogram survives storage and rejects time beyond the ride duration");
+        long[] binEdges = PowerDistribution.counters();
+        PowerDistribution.record(binEdges, 24, 200);
+        PowerDistribution.record(binEdges, 25, 300);
+        require(PowerDistribution.snapshot(binEdges).timeInBins(1, 2) == 300, "watt bins use inclusive lower bounds");
         require(result.peakPower().equals(PeakPower.Bests.EMPTY), "short ride has no full power interval");
+
+        var pulseZones = HeartRateZones.manual(190, 55, new int[] {120, 140, 155, 175});
+        var pulseRide = new RideRecording(null, pulseZones);
+        pulseRide.update(600, 600, 3, null, 119);
+        pulseRide.update(2_000, 1_400, 6, null, 120);
+        pulseRide.update(3_000, 1_000, 8, null, 0);
+        var heartRate = pulseRide.finish(3_000, 8).heartRate();
+        var pulseDistribution = heartRate.distribution();
+        require(heartRate.zones() == pulseZones && pulseDistribution.total == 2_000
+            && pulseDistribution.minimum() == 119 && pulseDistribution.maximum() == 120
+            && pulseDistribution.timeBetween(0, 120) == 600 && pulseDistribution.timeBetween(120, 140) == 1_400,
+            "pulse distribution keeps the ride's zones and excludes gaps");
+        var storedPulse = HeartRateDistribution.restore(pulseDistribution.encode(), 3_000);
+        require(storedPulse != null && storedPulse.total == 2_000 && storedPulse.timeBetween(120, 125) == 1_400
+            && HeartRateDistribution.restore(pulseDistribution.encode(), 1_999) == null,
+            "pulse distribution preserves time at each BPM in storage");
 
         PeakPower rolling = new PeakPower();
         rolling.update(2_000, 2_000, 100);

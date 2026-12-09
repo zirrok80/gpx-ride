@@ -10,6 +10,7 @@ import static de.gpxride.RideColors.OUTLINE;
 import static de.gpxride.RideColors.SURFACE;
 
 import android.Manifest;
+import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.bluetooth.BluetoothAdapter;
@@ -19,6 +20,7 @@ import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
 import android.content.res.Configuration;
 import android.graphics.Path;
+import android.graphics.Paint;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
@@ -71,6 +73,10 @@ import java.util.function.IntUnaryOperator;
 
 public final class MainActivity extends Activity implements BikeBluetooth.Listener {
     private static final int AMBER = 0xfff1c888;
+    private static final int START_GREEN = 0xff46cd76;
+    private static final int START_EDGE = 0xff80eb9f;
+    private static final int START_EDGE_HIGHLIGHT = 0xffe6ffec;
+    private static final int START_ICON = 0xff102519;
     private static final int PICK_GPX = 1;
     private static final int BT_PERMISSION = 2;
     private static final int ENABLE_BT = 3;
@@ -81,8 +87,6 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
     private static final String FASTEST_GHOST_KEY = "fastestGhost";
     private static final String LAST_RIDE = "Letzte Fahrt";
     private static final String FASTEST_RIDE = "Schnellste Fahrt";
-    private static final double CYCLING_EFFICIENCY_ESTIMATE = 0.20;
-    private static final double SNICKERS_50_G_KJ = 1_022;
     private static final int RECORD_GREEN = 0xff79de8b;
 
     private final Handler ui = new Handler(Looper.getMainLooper());
@@ -94,10 +98,16 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
     private RouteLibrary library;
     private SharedPreferences prefs;
     private LinearLayout ridePage, settingsPage, libraryPage, libraryRows, visibleSubpage, body, mapColumn, dataColumn;
+    private LinearLayout profilePage, displayPage;
     private LinearLayout resultPage, resultActions, resultReturnPage;
     private LinearLayout statisticsPage, statisticsContent;
+    private LinearLayout savedRidesPage, savedRidesList;
     private ScrollView landscapeData, settingsScroll, libraryScroll;
-    private ScrollView resultScroll;
+    private ScrollView profileScroll, displayScroll, savedRidesScroll;
+    private static final String[] RESULT_TABS = {"Übersicht", "Leistung", "Herzfrequenz"};
+    private final ScrollView[] resultSlides = new ScrollView[RESULT_TABS.length];
+    private final Button[] resultTabs = new Button[RESULT_TABS.length];
+    private int resultSlide;
     private ScrollView statisticsScroll;
     private RouteMap map;
     private ElevationView elevation;
@@ -109,6 +119,10 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
     private EditText massInput;
     private Button mainAction;
     private Drawable playIcon, pauseIcon;
+    private Drawable startActionBackground, idleActionBackground;
+    private GradientDrawable startActionShape;
+    private ValueAnimator startActionPulse;
+    private boolean startAttentionVisible;
     private Button profileZoom;
     private TextView powerValue, cadenceValue, speedValue, gearValue, averagePowerValue, energyValue;
     private TextView heartRateValue;
@@ -140,7 +154,6 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
     private boolean rideSaved;
     private Long savedRideId;
     private RideDecision rideDecision;
-    private AlertDialog savedRidesDialog;
     private boolean savingResult;
     private String trainerStatus = "Nicht verbunden";
     private String controllerStatus = "Nicht verbunden";
@@ -148,6 +161,12 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
     private String feedback = "";
 
     private record DeviceRow(String name, TextView status, Button action) {}
+    private record RideComparison(long duration, Integer watts, Integer pulse) {
+        static RideComparison from(RideRecording.Result ride) {
+            return ride == null ? null : new RideComparison(ride.duration(), ride.watts(), ride.pulse());
+        }
+    }
+
     private record RideDecision(boolean canCancel, Runnable next, RideRecording.Result result,
                                 boolean completed, Double energy) {}
     private interface RouteLoader { RouteLibrary.Imported load() throws Exception; }
@@ -215,6 +234,10 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         createData();
         createSettings();
         root.addView(settingsPage, new FrameLayout.LayoutParams(-1, -1));
+        createProfileSettings();
+        root.addView(profilePage, new FrameLayout.LayoutParams(-1, -1));
+        createDisplaySettings();
+        root.addView(displayPage, new FrameLayout.LayoutParams(-1, -1));
         heartRateEditor = new HeartRateEditor();
         root.addView(heartRateEditor.page, new FrameLayout.LayoutParams(-1, -1));
         powerZoneEditor = new PowerZoneEditor();
@@ -225,6 +248,8 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         root.addView(resultPage, new FrameLayout.LayoutParams(-1, -1));
         createStatisticsPage();
         root.addView(statisticsPage, new FrameLayout.LayoutParams(-1, -1));
+        createSavedRidesPage();
+        root.addView(savedRidesPage, new FrameLayout.LayoutParams(-1, -1));
         sizeColumns();
         refreshControls();
         refreshData();
@@ -281,7 +306,16 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         mainAction = mapButton("", "Fahrt starten", v -> toggleRide());
         mainAction.setForegroundGravity(Gravity.CENTER);
         playIcon = rideActionIcon(false);
+        playIcon.setTint(START_ICON);
         pauseIcon = rideActionIcon(true);
+        idleActionBackground = mainAction.getBackground();
+        startActionShape = shape(START_GREEN, 11, 0);
+        startActionShape.setStroke(dp(2), START_EDGE);
+        startActionBackground = new RippleDrawable(ColorStateList.valueOf(0x33102519), startActionShape, null);
+        startActionPulse = ValueAnimator.ofArgb(START_EDGE, START_EDGE_HIGHLIGHT, START_EDGE);
+        startActionPulse.setDuration(1_800);
+        startActionPulse.setRepeatCount(2);
+        startActionPulse.addUpdateListener(animation -> startActionShape.setStroke(dp(2), (int) animation.getAnimatedValue()));
         FrameLayout.LayoutParams actionSize = new FrameLayout.LayoutParams(dp(44), dp(44), Gravity.START | Gravity.BOTTOM);
         actionSize.setMarginStart(dp(10));
         actionSize.bottomMargin = dp(28);
@@ -389,6 +423,8 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         boolean wide = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE;
         int settingsMargin = dp(Math.max(0, (configuration.screenWidthDp - 632) / 2.0));
         settingsScroll.setPadding(settingsMargin, dp(14), settingsMargin, dp(8));
+        profileScroll.setPadding(settingsMargin, dp(14), settingsMargin, dp(8));
+        displayScroll.setPadding(settingsMargin, dp(14), settingsMargin, dp(8));
         libraryScroll.setPadding(settingsMargin, dp(14), settingsMargin, dp(8));
         heartRateEditor.scroll.setPadding(settingsMargin, dp(14), settingsMargin, dp(8));
         powerZoneEditor.scroll.setPadding(settingsMargin, dp(14), settingsMargin, dp(8));
@@ -565,8 +601,9 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
 
         LinearLayout heading = row();
         heading.setGravity(Gravity.CENTER_VERTICAL);
-        Button back = button("←", false, v -> hideSubpage());
-        back.setTextSize(23);
+        Button back = button("", false, v -> hideSubpage());
+        back.setForegroundGravity(Gravity.CENTER);
+        back.setForeground(backIcon());
         back.setContentDescription(backDescription);
         heading.addView(back, new LinearLayout.LayoutParams(dp(48), dp(46)));
         TextView headingText = text(name, 24, INK, true);
@@ -658,9 +695,7 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
 
     private void createSettings() {
         settingsPage = createSubpage("Einstellungen", "Zurück zur Fahrt");
-        settingsScroll = new ScrollView(this);
-        settingsScroll.setClipToPadding(false);
-        settingsPage.addView(settingsScroll, new LinearLayout.LayoutParams(-1, 0, 1));
+        settingsScroll = subpageScroll(settingsPage);
         LinearLayout content = column();
         settingsScroll.addView(content);
 
@@ -674,10 +709,48 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         settingsHistory = button("Gespeicherte Fahrten", false, v -> showSavedRides());
         content.addView(settingsHistory, top(-1, dp(46), 8));
         content.addView(button("Statistiken", false, v -> showStatistics()), top(-1, dp(46), 8));
+        content.addView(button("Fahrprofil", false, v -> {
+            showSavedMass();
+            showSubpage(profilePage);
+            profileScroll.scrollTo(0, 0);
+        }), top(-1, dp(46), 12));
+        content.addView(button("Anzeige", false, v -> {
+            showSubpage(displayPage);
+            displayScroll.scrollTo(0, 0);
+        }), top(-1, dp(46), 8));
 
-        LinearLayout profile = settingsCard(content, "Fahrprofil", 12);
-        TextView massTitle = text("Gesamtgewicht", 15, INK, true);
-        profile.addView(massTitle, top(-1, -2, 9));
+        LinearLayout devices = settingsCard(content, "Bluetooth", 12);
+        if (dummyMode) {
+            devices.addView(text("Trainer, Schaltung und Pulsmesser werden simuliert.", 14, DIM, false),
+                top(-1, -2, 9));
+        } else {
+            addSettingsDevice(devices, "KICKR CORE 2", DeviceKind.TRAINER);
+            addSettingsDevice(devices, "Zwift Ride", DeviceKind.CONTROLLER);
+            addSettingsDevice(devices, "Pulsmesser", DeviceKind.HEART_RATE);
+        }
+
+        if (demoAvailable) {
+            settingsDemo = button("Demo-Strecke laden", false, v -> openDemo());
+            content.addView(settingsDemo, top(-1, dp(46), 12));
+        }
+    }
+
+    private ScrollView subpageScroll(LinearLayout page) {
+        ScrollView scroll = new ScrollView(this);
+        scroll.setClipToPadding(false);
+        page.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+        return scroll;
+    }
+
+    private void createProfileSettings() {
+        profilePage = createSubpage("Fahrprofil", "Zurück zu den Einstellungen");
+        profileScroll = subpageScroll(profilePage);
+        LinearLayout content = column();
+        profileScroll.addView(content);
+        LinearLayout profile = settingsSurface(content, 0);
+        TextView massTitle = text("Gesamtgewicht", 18, INK, true);
+        massTitle.setAccessibilityHeading(true);
+        profile.addView(massTitle);
         profile.addView(text("Fahrer und virtuelles Fahrrad zusammen", 13, DIM, false));
 
         LinearLayout massControls = row();
@@ -703,10 +776,16 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         massControls.addView(new View(this), weight(1));
         massControls.addView(button("Speichern", true, v -> saveMass()), start(dp(110), dp(46), 8));
         profile.addView(massControls, top(-1, -2, 10));
-        profile.addView(button("Leistungszonen", false, v -> powerZoneEditor.open()), top(-1, dp(44), 10));
-        profile.addView(button("Herzfrequenzbereiche", false, v -> heartRateEditor.open()), top(-1, dp(44), 4));
+        content.addView(button("Leistungszonen", false, v -> powerZoneEditor.open()), top(-1, dp(46), 12));
+        content.addView(button("Herzfrequenzbereiche", false, v -> heartRateEditor.open()), top(-1, dp(46), 8));
+    }
 
-        LinearLayout display = settingsCard(content, "Anzeige", 12);
+    private void createDisplaySettings() {
+        displayPage = createSubpage("Anzeige", "Zurück zu den Einstellungen");
+        displayScroll = subpageScroll(displayPage);
+        LinearLayout content = column();
+        displayScroll.addView(content);
+        LinearLayout display = settingsSurface(content, 0);
         Switch ghost = new Switch(this);
         ghost.setText("Geist anzeigen");
         ghost.setTextSize(15);
@@ -737,20 +816,6 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
             refreshComparison();
         });
 
-        LinearLayout devices = settingsCard(content, "Bluetooth", 12);
-        if (dummyMode) {
-            devices.addView(text("Trainer, Schaltung und Pulsmesser werden simuliert.", 14, DIM, false),
-                top(-1, -2, 9));
-        } else {
-            addSettingsDevice(devices, "KICKR CORE 2", DeviceKind.TRAINER);
-            addSettingsDevice(devices, "Zwift Ride", DeviceKind.CONTROLLER);
-            addSettingsDevice(devices, "Pulsmesser", DeviceKind.HEART_RATE);
-        }
-
-        if (demoAvailable) {
-            settingsDemo = button("Demo-Strecke laden", false, v -> openDemo());
-            content.addView(settingsDemo, top(-1, dp(46), 12));
-        }
     }
 
     private RadioButton ghostOption(String label) {
@@ -764,12 +829,17 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
     }
 
     private LinearLayout settingsCard(LinearLayout parent, String title, int margin) {
-        LinearLayout card = column();
-        card.setBackground(shape(SURFACE, 16, OUTLINE));
-        card.setPadding(dp(14), dp(12), dp(14), dp(12));
+        LinearLayout card = settingsSurface(parent, margin);
         TextView heading = text(title, 18, INK, true);
         heading.setAccessibilityHeading(true);
         card.addView(heading);
+        return card;
+    }
+
+    private LinearLayout settingsSurface(LinearLayout parent, int margin) {
+        LinearLayout card = column();
+        card.setBackground(shape(SURFACE, 16, OUTLINE));
+        card.setPadding(dp(14), dp(12), dp(14), dp(12));
         parent.addView(card, top(-1, -2, margin));
         return card;
     }
@@ -900,7 +970,7 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
     }
 
     private final class HeartRateEditor {
-        private final LinearLayout page = createSubpage("Herzfrequenzbereiche", "Zurück zu den Einstellungen");
+        private final LinearLayout page = createSubpage("Herzfrequenzbereiche", "Zurück zum Fahrprofil");
         private final ScrollView scroll = new ScrollView(MainActivity.this);
         private final EditText maximum = numberField("bpm");
         private final EditText resting = numberField("bpm");
@@ -1015,7 +1085,7 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
     }
 
     private final class PowerZoneEditor {
-        private final LinearLayout page = createSubpage("Leistungszonen", "Zurück zu den Einstellungen");
+        private final LinearLayout page = createSubpage("Leistungszonen", "Zurück zum Fahrprofil");
         private final ScrollView scroll = new ScrollView(MainActivity.this);
         private final EditText ftp = numberField("W");
         private final ZoneLimitFields limits = new ZoneLimitFields();
@@ -1157,7 +1227,6 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
 
     private void showSettings() {
         if (visibleSubpage == settingsPage) return;
-        showSavedMass();
         showSubpage(settingsPage);
         settingsScroll.scrollTo(0, 0);
         refreshSettingsDevices();
@@ -1166,11 +1235,12 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
     private void showSubpage(LinearLayout page) {
         if (visibleSubpage == page) return;
         if (visibleSubpage != null) {
-            if (visibleSubpage == settingsPage) hideSettingsKeyboard();
+            if (visibleSubpage == profilePage) hideProfileKeyboard();
             visibleSubpage.setVisibility(View.GONE);
         }
         visibleSubpage = page;
         ridePage.setVisibility(View.GONE);
+        refreshStartAttention();
         page.setVisibility(View.VISIBLE);
         page.requestFocus();
         if (Build.VERSION.SDK_INT >= 33 && subpageBack == null) {
@@ -1193,9 +1263,13 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
                 return;
             }
         }
-        if (visibleSubpage == heartRateEditor.page || visibleSubpage == powerZoneEditor.page
-            || visibleSubpage == statisticsPage) {
+        if (visibleSubpage == heartRateEditor.page || visibleSubpage == powerZoneEditor.page) {
             hideKeyboard();
+            showSubpage(profilePage);
+            return;
+        }
+        if (visibleSubpage == profilePage || visibleSubpage == displayPage
+            || visibleSubpage == statisticsPage || visibleSubpage == savedRidesPage) {
             showSubpage(settingsPage);
             refreshSettingsDevices();
             return;
@@ -1204,10 +1278,10 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
             getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(subpageBack);
             subpageBack = null;
         }
-        if (visibleSubpage == settingsPage) hideSettingsKeyboard();
         visibleSubpage.setVisibility(View.GONE);
         visibleSubpage = null;
         ridePage.setVisibility(View.VISIBLE);
+        refreshStartAttention();
     }
 
     @SuppressWarnings("deprecation")
@@ -1327,7 +1401,7 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
                 prefs.edit().putFloat("mass", candidate).apply();
             }
             showSavedMass();
-            hideSettingsKeyboard();
+            hideProfileKeyboard();
             toast("Gesamtgewicht gespeichert.");
         } catch (NumberFormatException e) {
             massInput.setError("30 bis 200 kg eingeben");
@@ -1340,7 +1414,7 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         massInput.setError(null);
     }
 
-    private void hideSettingsKeyboard() {
+    private void hideProfileKeyboard() {
         hideKeyboard();
         massInput.clearFocus();
         settingsPage.requestFocus();
@@ -1396,7 +1470,7 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
             refreshControls();
             return;
         }
-        if (elapsedMs == 0) rideRecording = new RideRecording(powerZones);
+        if (elapsedMs == 0) rideRecording = new RideRecording(powerZones, heartRateZones);
         feedback = "";
         running = true;
         startedAt = SystemClock.elapsedRealtime();
@@ -1488,14 +1562,14 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
 
     private void showRideDecision(boolean canCancel, Runnable next) {
         if (rideDecision != null) return;
-        if (savedRidesDialog != null) savedRidesDialog.dismiss();
         boolean completed = distance >= route.length;
         var result = finishedRide == null ? rideRecording.finish(elapsedMs, distance) : finishedRide;
         Double energy = result.watts() == null ? null : rideRecording.kilojoules();
         rideDecision = new RideDecision(canCancel, next, result, completed, energy);
         showResultPage(route.name + (completed ? " · Ziel erreicht" : " · Teilfahrt"),
-            rideResultView(result.duration(), distance, result.watts(), result.pulse(),
-                energy, result.powerZoneTimes(), result.peakPower(), completed ? previousRides.last() : null, null));
+            rideResultSlides(result.duration(), distance, result.watts(), result.pulse(),
+                energy, result.powerZoneTimes(), result.powerDistribution(), result.heartRate(), result.peakPower(),
+                completed ? RideComparison.from(previousRides.last()) : null, null));
     }
 
     private void deleteResult() {
@@ -1528,6 +1602,7 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
                     rideDecision = null;
                     setResultSaving(false);
                     hideSubpage();
+                    if (visibleSubpage == savedRidesPage) refreshSavedRides();
                     refreshControls();
                     refreshData();
                     if (decision.next() != null) decision.next().run();
@@ -1616,7 +1691,8 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
     };
 
     private void displayHeartRate(int bpm) {
-        var zone = bpm > 0 && heartRateZones != null ? heartRateZones.zoneFor(bpm) : null;
+        HeartRateZones zones = rideInProgress() ? rideRecording.heartRateZones : heartRateZones;
+        var zone = bpm > 0 && zones != null ? zones.zoneFor(bpm) : null;
         heartRateValue.setText(bpm > 0 ? format("%d", bpm) : "—");
         heartRateValue.setTextColor(zone == null ? INK : zone.color());
         heartRateValue.setContentDescription(zone == null ? null : format("%d Schläge pro Minute, %s", bpm, zone.name()));
@@ -1650,6 +1726,9 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         mainAction.setContentDescription(rideActionLabel());
         mainAction.setEnabled(!importing && route != null);
         mainAction.setAlpha(mainAction.isEnabled() ? 1f : .45f);
+        Drawable background = mainAction.isEnabled() && !running ? startActionBackground : idleActionBackground;
+        if (mainAction.getBackground() != background) mainAction.setBackground(background);
+        refreshStartAttention();
         boolean deviceConnected = trainerReady || controllerReady || heartRateReady;
         settingsButton.setTextColor(deviceConnected ? INK : DIM);
         refreshSettingsDevices();
@@ -1669,6 +1748,19 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
             else if (!running && !trainerReady && (!demoRoute || !trainerStatus.equals("Nicht verbunden"))) state = trainerStatus;
             notice.setText(state);
             notice.setTextColor(DIM);
+        }
+    }
+
+    private void refreshStartAttention() {
+        boolean visible = mainAction.isEnabled() && !running && elapsedMs == 0
+            && visibleSubpage == null && hasWindowFocus();
+        if (visible == startAttentionVisible) return;
+        startAttentionVisible = visible;
+        if (visible && ValueAnimator.areAnimatorsEnabled()) {
+            startActionPulse.start();
+        } else {
+            startActionPulse.cancel();
+            startActionShape.setStroke(dp(2), START_EDGE);
         }
     }
 
@@ -1717,9 +1809,12 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         refreshComparison();
     }
 
+    private boolean rideInProgress() {
+        return running || (elapsedMs > 0 && finishedRide == null);
+    }
+
     private void displayPower(Integer watts) {
-        boolean rideInProgress = running || elapsedMs > 0 && finishedRide == null;
-        PowerZones zones = rideInProgress ? rideRecording.powerZones : powerZones;
+        PowerZones zones = rideInProgress() ? rideRecording.powerZones : powerZones;
         var zone = watts != null && zones != null ? PowerZones.zone(zones.count(), zones.indexFor(watts)) : null;
         powerValue.setText(watts == null ? "—" : format("%d", watts));
         powerValue.setTextColor(zone == null ? INK : zone.color());
@@ -1829,13 +1924,6 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
                 top(-1, -2, 10));
         }
         addPeakCard(statisticsContent, "Leistungsbestwerte", totals.peaks());
-        if (totals.kilojoules() > 0) {
-            LinearLayout energy = settingsCard(statisticsContent, "Energievergleich", 12);
-            double bars = totals.kilojoules() / (CYCLING_EFFICIENCY_ESTIMATE * SNICKERS_50_G_KJ);
-            String estimate = bars < 0.01 ? "< 0,01 Snickers (50 g)" : format("≈ %,.2f Snickers (50 g)", bars);
-            energy.addView(text(estimate, 18, INK, true), top(-1, -2, 8));
-            energy.addView(text("Grobe Schätzung mit 20 % Wirkungsgrad.", 13, DIM, false), top(-1, -2, 4));
-        }
     }
 
     private void createResultPage() {
@@ -1847,19 +1935,48 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         resultPage.addView(heading, top(-1, -2, 4));
         resultSubtitle = text("", 14, DIM, false);
         resultPage.addView(resultSubtitle, top(-1, -2, 2));
-        resultScroll = new ScrollView(this);
-        resultScroll.setClipToPadding(false);
-        resultScroll.setPadding(0, 0, 0, dp(8));
-        resultPage.addView(resultScroll, new LinearLayout.LayoutParams(-1, 0, 1));
+        LinearLayout tabs = row();
+        resultPage.addView(tabs, top(-1, -2, 8));
+        ResultPager pager = new ResultPager(this, move -> setResultSlide(resultSlide + move));
+        resultPage.addView(pager, new LinearLayout.LayoutParams(-1, 0, 1));
+        for (int i = 0; i < RESULT_TABS.length; i++) {
+            int index = i;
+            resultTabs[i] = button(RESULT_TABS[i], false, v -> setResultSlide(index));
+            LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(0, dp(44), 1);
+            if (i > 0) size.setMarginStart(dp(6));
+            tabs.addView(resultTabs[i], size);
+            ScrollView slide = new ScrollView(this);
+            slide.setClipToPadding(false);
+            slide.setPadding(0, 0, 0, dp(8));
+            pager.addView(slide, new FrameLayout.LayoutParams(-1, -1));
+            resultSlides[i] = slide;
+        }
+        setResultSlide(0);
         resultActions = row();
         resultPage.addView(resultActions, top(-1, -2, 4));
     }
 
-    private void showResultPage(String subtitle, View content) {
+    private void setResultSlide(int index) {
+        if (index < 0 || index >= resultSlides.length) return;
+        resultSlide = index;
+        for (int i = 0; i < resultSlides.length; i++) {
+            boolean selected = i == index;
+            resultSlides[i].setVisibility(selected ? View.VISIBLE : View.GONE);
+            resultTabs[i].setSelected(selected);
+            styleButton(resultTabs[i], selected);
+        }
+    }
+
+    private void showResultPage(String subtitle, List<View> slides) {
         if (visibleSubpage != resultPage) resultReturnPage = visibleSubpage;
         resultSubtitle.setText(subtitle);
-        resultScroll.removeAllViews();
-        resultScroll.addView(content);
+        for (int i = 0; i < resultSlides.length; i++) {
+            ScrollView slide = resultSlides[i];
+            slide.removeAllViews();
+            slide.addView(slides.get(i));
+            slide.scrollTo(0, 0);
+        }
+        setResultSlide(0);
         resultActions.removeAllViews();
         if (rideDecision == null) {
             addResultAction("Schließen", true, v -> hideSubpage());
@@ -1869,7 +1986,6 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
             addResultAction("Speichern", true, v -> saveResult());
         }
         showSubpage(resultPage);
-        resultScroll.scrollTo(0, 0);
     }
 
     private void addResultAction(String label, boolean primary, View.OnClickListener action) {
@@ -1884,71 +2000,127 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
             showRideDecision(false, null);
             return;
         }
-        var comparison = distance >= route.length ? previousRides.last() : null;
+        var comparison = distance >= route.length ? RideComparison.from(previousRides.last()) : null;
         Double energy = finishedRide.watts() == null ? null : rideRecording.kilojoules();
-        View result = rideResultView(finishedRide.duration(), distance, finishedRide.watts(),
-            finishedRide.pulse(), energy, finishedRide.powerZoneTimes(), finishedRide.peakPower(), comparison, savedRideId);
+        List<View> result = rideResultSlides(finishedRide.duration(), distance, finishedRide.watts(),
+            finishedRide.pulse(), energy, finishedRide.powerZoneTimes(), finishedRide.powerDistribution(),
+            finishedRide.heartRate(), finishedRide.peakPower(), comparison, savedRideId);
         showResultPage(route.name + " · Gespeicherte Fahrt", result);
     }
 
+    private void createSavedRidesPage() {
+        savedRidesPage = createSubpage("Gespeicherte Fahrten", "Zurück zu den Einstellungen");
+        savedRidesScroll = subpageScroll(savedRidesPage);
+        savedRidesList = column();
+        savedRidesList.setPadding(0, 0, 0, dp(8));
+        savedRidesScroll.addView(savedRidesList);
+    }
+
     private void showSavedRides() {
-        String selectedRoute = routeId;
+        if (route == null) return;
+        showSubpage(savedRidesPage);
+        savedRidesScroll.scrollTo(0, 0);
+        refreshSavedRides();
+    }
+
+    private void refreshSavedRides() {
+        Route selectedRoute = route;
+        String selectedId = routeId;
+        savedRidesList.removeAllViews();
+        TextView status = text("Fahrten werden geladen …", 15, DIM, false);
+        savedRidesList.addView(status, top(-1, -2, 12));
         fileReader.execute(() -> {
             try {
-                var rides = library.savedRides(selectedRoute);
+                var rides = library.savedRides(selectedId);
                 ui.post(() -> {
-                    if (isDestroyed() || visibleSubpage != settingsPage || savedRidesDialog != null
-                        || !Objects.equals(selectedRoute, routeId)) return;
+                    if (isDestroyed() || route != selectedRoute || status.getParent() != savedRidesList) return;
                     if (rides.isEmpty()) {
-                        toast("Für diese Strecke gibt es noch keine gespeicherten Fahrten.");
-                        return;
+                        status.setText("Für diese Strecke gibt es noch keine gespeicherten Fahrten.");
+                    } else {
+                        renderSavedRides(selectedRoute.name, rides);
                     }
-                    var date = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT, Locale.GERMANY);
-                    String[] entries = new String[rides.size()];
-                    for (int i = 0; i < entries.length; i++) {
-                        var ride = rides.get(i);
-                        String savedAt = ride.savedAt() == 0 ? "Frühere Fahrt" : date.format(new Date(ride.savedAt()));
-                        entries[i] = format("%s · %s · %s", savedAt, resultDistance(ride.meters()),
-                            ride.completed() ? "Ziel erreicht" : "Teilfahrt");
-                    }
-                    AlertDialog history = new AlertDialog.Builder(this).setTitle("Gespeicherte Fahrten")
-                        .setItems(entries, (dialog, index) -> {
-                            if (rideDecision != null) return;
-                            var ride = rides.get(index);
-                            View details = rideResultView(ride.duration(), ride.meters(), ride.watts(),
-                                ride.pulse(), ride.kilojoules(), ride.powerZoneTimes(), ride.peakPower(), null, ride.id());
-                            showResultPage(entries[index], details);
-                        })
-                        .setNegativeButton("Schließen", null).create();
-                    savedRidesDialog = history;
-                    history.setOnDismissListener(dialog -> {
-                        if (savedRidesDialog == history) savedRidesDialog = null;
-                    });
-                    history.show();
                 });
             } catch (RuntimeException e) {
                 android.util.Log.w("GPXRide", "Could not read saved rides", e);
                 ui.post(() -> {
-                    if (!isDestroyed()) toast("Gespeicherte Fahrten konnten nicht geladen werden.");
+                    if (!isDestroyed() && route == selectedRoute && status.getParent() == savedRidesList) {
+                        status.setText("Gespeicherte Fahrten konnten nicht geladen werden.");
+                    }
                 });
             }
         });
     }
 
-    private View rideResultView(long elapsed, double meters, Integer watts, Integer pulse,
-                                Double energy, RideRecording.PowerZoneTimes zoneTimes,
-                                PeakPower.Bests peaks, RideRecording.Result comparison, Long savedId) {
-        LinearLayout content = column();
-        LinearLayout result = settingsCard(content, "Übersicht", 12);
+    private void renderSavedRides(String routeName, List<RouteLibrary.SavedRide> rides) {
+        savedRidesList.removeAllViews();
+        var date = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT, Locale.GERMANY);
+        for (int i = 0; i < rides.size(); i++) {
+            int index = i;
+            var ride = rides.get(i);
+            String savedAt = ride.savedAt() == 0 ? "Frühere Fahrt" : date.format(new Date(ride.savedAt()));
+            String state = ride.completed() ? "Ziel erreicht" : "Teilfahrt";
+            String summary = format("%s · %s · %s", savedAt, resultDistance(ride.meters()), duration(ride.duration()));
+
+            LinearLayout card = row();
+            card.setGravity(Gravity.CENTER_VERTICAL);
+            card.setMinimumHeight(dp(64));
+            card.setPadding(dp(13), dp(10), dp(12), dp(10));
+            card.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33ffffff),
+                shape(SURFACE, 14, OUTLINE), null));
+            card.setFocusable(true);
+            card.setOnClickListener(v -> showSavedRide(rides, index, savedAt + " · " + state));
+
+            LinearLayout details = column();
+            details.addView(text(routeName, 16, INK, true));
+            details.addView(text(summary, 13, DIM, false), top(-1, -2, 3));
+            card.addView(details, weight(1));
+            TextView arrow = text("›", 24, DIM, false);
+            arrow.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            card.addView(arrow, start(-2, -2, 12));
+            savedRidesList.addView(card, top(-1, -2, 8));
+        }
+    }
+
+    private void showSavedRide(List<RouteLibrary.SavedRide> rides, int index, String subtitle) {
+        var ride = rides.get(index);
+        RideComparison comparison = null;
+        if (ride.completed()) {
+            for (int i = index + 1; i < rides.size(); i++) {
+                var previous = rides.get(i);
+                if (previous.completed()) {
+                    comparison = new RideComparison(previous.duration(), previous.watts(), previous.pulse());
+                    break;
+                }
+            }
+        }
+        showResultPage(subtitle, rideResultSlides(ride.duration(), ride.meters(), ride.watts(),
+            ride.pulse(), ride.kilojoules(), ride.powerZoneTimes(), ride.powerDistribution(),
+            ride.heartRate(), ride.peakPower(), comparison, ride.id()));
+    }
+
+    private List<View> rideResultSlides(long elapsed, double meters, Integer watts, Integer pulse,
+                                       Double energy, RideRecording.PowerZoneTimes zoneTimes,
+                                       PowerDistribution distribution, RideRecording.HeartRateData heartRate,
+                                       PeakPower.Bests peaks, RideComparison comparison, Long savedId) {
+        LinearLayout overview = column();
+        LinearLayout result = settingsCard(overview, "Übersicht", 12);
         if (comparison != null) addResultRow(result, "", "Diese Fahrt", "Letzte Fahrt");
         addResultRow(result, "Strecke", resultDistance(meters), comparison == null ? null : "");
         addResultRow(result, "Fahrzeit", duration(elapsed), comparison == null ? null : duration(comparison.duration()));
         addResultRow(result, "Ø Watt", displayMetric(watts), comparison == null ? null : displayMetric(comparison.watts()));
         addResultRow(result, "Ø Puls", displayMetric(pulse), comparison == null ? null : displayMetric(comparison.pulse()));
         addResultRow(result, "Arbeit", energy == null ? "—" : format("%.1f kJ", energy), comparison == null ? null : "");
-        addPeakComparison(content, peaks, savedId);
-        if (zoneTimes != null) addPowerZoneTimes(settingsCard(content, "Leistungszonen", 12), zoneTimes);
-        return content;
+        addPeakComparison(overview, peaks, savedId);
+
+        LinearLayout power = column();
+        if (distribution != null) {
+            addPowerDistribution(power, distribution, zoneTimes == null ? null : zoneTimes.zones());
+        } else {
+            LinearLayout card = settingsCard(power, "Leistungsverteilung", 12);
+            card.addView(text("Für diese Fahrt liegt keine Leistungsverteilung vor.", 13, DIM, false), top(-1, -2, 8));
+        }
+        if (zoneTimes != null) addPowerZoneTimes(settingsCard(power, "Leistungszonen", 12), zoneTimes);
+        return List.of(overview, power, heartRateResult(pulse, heartRate));
     }
 
     private void addPeakComparison(LinearLayout content, PeakPower.Bests current, Long savedId) {
@@ -2025,14 +2197,76 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
 
     private void addPowerZoneTimes(LinearLayout result, RideRecording.PowerZoneTimes zoneTimes) {
         int count = zoneTimes.zones().count();
+        long total = 0;
+        for (long time : zoneTimes.milliseconds()) total += time;
         for (int i = 0; i < count; i++) {
             long time = zoneTimes.milliseconds().get(i);
             var zone = PowerZones.zone(count, i);
-            LinearLayout values = row();
-            values.addView(text(zone.name(), 13, zone.color(), false), weight(1));
-            values.addView(text(time > 0 && time < 1_000 ? "< 1 s" : duration(time), 13, INK, true));
-            result.addView(values, top(-1, -2, 9));
+            addZoneDuration(result, zone.name(), zone.color(), time, total);
         }
+    }
+
+    private void addZoneDuration(LinearLayout card, String label, int color, long time, long total) {
+        LinearLayout values = row();
+        values.addView(text(label, 13, color, false), weight(1));
+        values.addView(text(distributionTime(time, total), 13, INK, true));
+        card.addView(values, top(-1, -2, 9));
+    }
+
+    private void addPowerDistribution(LinearLayout content, PowerDistribution distribution, PowerZones zones) {
+        LinearLayout card = settingsCard(content, "Leistungsverteilung", 12);
+        TextView detail = distributionDetail(card);
+        DistributionChart chart = DistributionChart.power(this, distribution, zones,
+            (view, bar) -> showDistributionDetail(detail, view, bar, distribution.total, "W"));
+        card.addView(chart, top(-1, dp(178), 6));
+        showDistributionDetail(detail, chart, chart.selectedBar(), distribution.total, "W");
+    }
+
+    private View heartRateResult(Integer pulse, RideRecording.HeartRateData heartRate) {
+        LinearLayout content = column();
+        LinearLayout card = settingsCard(content, "Herzfrequenzverteilung", 12);
+        if (pulse != null) addResultRow(card, "Ø Puls", format("%d bpm", pulse), null);
+        if (heartRate == null) {
+            card.addView(text("Für diese Fahrt liegt keine Pulsverteilung vor.", 13, DIM, false), top(-1, -2, 8));
+            return content;
+        }
+        HeartRateDistribution distribution = heartRate.distribution();
+        addResultRow(card, "Max. Puls", format("%d bpm", distribution.maximum()), null);
+        TextView detail = distributionDetail(card);
+        DistributionChart chart = DistributionChart.heartRate(this, distribution, heartRate.zones(),
+            (view, bar) -> showDistributionDetail(detail, view, bar, distribution.total, "bpm"));
+        card.addView(chart, top(-1, dp(178), 6));
+        showDistributionDetail(detail, chart, chart.selectedBar(), distribution.total, "bpm");
+
+        HeartRateZones zones = heartRate.zones();
+        if (zones != null) {
+            LinearLayout zoneCard = settingsCard(content, "Herzfrequenzbereiche", 12);
+            int count = HeartRateZones.ZONES.size();
+            for (int i = 0; i < count; i++) {
+                var zone = HeartRateZones.ZONES.get(i);
+                int upper = i + 1 == count ? Integer.MAX_VALUE : zones.lower(i + 1);
+                long time = distribution.timeBetween(zones.lower(i), upper);
+                addZoneDuration(zoneCard, zone.name(), zone.color(), time, distribution.total);
+            }
+        }
+        return content;
+    }
+
+    private TextView distributionDetail(LinearLayout card) {
+        TextView detail = text("", 14, INK, true);
+        detail.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        card.addView(detail, top(-1, -2, 8));
+        return detail;
+    }
+
+    private static void showDistributionDetail(TextView detail, DistributionChart chart, int bar, long total, String unit) {
+        detail.setText(format("%d–%d %s · %s", chart.lower(bar), chart.upper(bar), unit,
+            distributionTime(chart.timeInBar(bar), total)));
+    }
+
+    private static String distributionTime(long time, long total) {
+        String elapsed = time > 0 && time < 1_000 ? "< 1 s" : duration(time);
+        return format("%s · %.1f %%", elapsed, 100.0 * time / total);
     }
 
     private static String resultDistance(double meters) {
@@ -2080,8 +2314,14 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         super.onStop();
     }
 
+    @Override public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (mainAction != null) refreshStartAttention();
+    }
+
     @Override protected void onDestroy() {
         ++loadGeneration;
+        startActionPulse.cancel();
         ui.removeCallbacksAndMessages(null);
         fileReader.execute(library::close);
         fileReader.shutdown();
@@ -2112,17 +2352,21 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         button.setText(label);
         button.setTextSize(13);
         button.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        button.setTextColor(primary ? BACKGROUND : INK);
         button.setMinWidth(0);
         button.setMinHeight(0);
         button.setMinimumWidth(0);
         button.setMinimumHeight(0);
         button.setPadding(dp(4), 0, dp(4), 0);
         button.setStateListAnimator(null);
-        button.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33ffffff),
-            shape(primary ? ACCENT : INSET, 11, primary ? 0 : OUTLINE), null));
+        styleButton(button, primary);
         button.setOnClickListener(action);
         return button;
+    }
+
+    private void styleButton(Button button, boolean primary) {
+        button.setTextColor(primary ? BACKGROUND : INK);
+        button.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33ffffff),
+            shape(primary ? ACCENT : INSET, 11, primary ? 0 : OUTLINE), null));
     }
 
     private Button mapButton(String label, String accessible, View.OnClickListener action) {
@@ -2143,9 +2387,29 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
             path.lineTo(4, 18);
             path.close();
         }
-        ShapeDrawable icon = new ShapeDrawable(new PathShape(path, 20, 20));
-        icon.setIntrinsicWidth(dp(20));
-        icon.setIntrinsicHeight(dp(20));
+        return centeredIcon(path, 20);
+    }
+
+    private Drawable backIcon() {
+        Path arrow = new Path();
+        arrow.moveTo(11, 5);
+        arrow.lineTo(4, 12);
+        arrow.lineTo(11, 19);
+        arrow.moveTo(4, 12);
+        arrow.lineTo(20, 12);
+        ShapeDrawable icon = centeredIcon(arrow, 24);
+        Paint paint = icon.getPaint();
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setStrokeWidth(2.4f);
+        paint.setStrokeCap(Paint.Cap.ROUND);
+        paint.setStrokeJoin(Paint.Join.ROUND);
+        return icon;
+    }
+
+    private ShapeDrawable centeredIcon(Path path, int size) {
+        ShapeDrawable icon = new ShapeDrawable(new PathShape(path, size, size));
+        icon.setIntrinsicWidth(dp(size));
+        icon.setIntrinsicHeight(dp(size));
         icon.getPaint().setColor(INK);
         icon.getPaint().setAntiAlias(true);
         return icon;

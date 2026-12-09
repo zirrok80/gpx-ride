@@ -3,6 +3,7 @@ package de.gpxride;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.TreeMap;
 
 final class RideRecording {
     private static final int MAX_SAMPLES = 4_096;
@@ -51,8 +52,10 @@ final class RideRecording {
         }
     }
 
+    record HeartRateData(HeartRateDistribution distribution, HeartRateZones zones) {}
+
     record Result(long duration, Integer watts, Integer pulse, List<Sample> samples, PowerZoneTimes powerZoneTimes,
-                  PeakPower.Bests peakPower) {
+                  PeakPower.Bests peakPower, PowerDistribution powerDistribution, HeartRateData heartRate) {
         double distanceAt(long elapsed) {
             int low = 0, high = samples.size() - 1;
             while (low < high) {
@@ -89,13 +92,16 @@ final class RideRecording {
                 latestDistance = meters;
             }
             if (values.get(0).elapsed() != 0 || values.get(0).meters() != 0 || latestTime != duration) return null;
-            return new Result(duration, watts, pulse, List.copyOf(values), null, PeakPower.Bests.EMPTY);
+            return new Result(duration, watts, pulse, List.copyOf(values), null, PeakPower.Bests.EMPTY, null, null);
         }
     }
 
     private final List<Sample> samples = new ArrayList<>(List.of(new Sample(0, 0)));
     private final PeakPower peakPower = new PeakPower();
+    private final long[] powerDistribution = PowerDistribution.counters();
+    private final TreeMap<Integer, Long> heartRateDistribution = new TreeMap<>();
     final PowerZones powerZones;
+    final HeartRateZones heartRateZones;
     private final long[] powerZoneTime;
     private long sampleInterval = 1_000;
     private long powerTime, pulseTime;
@@ -106,18 +112,25 @@ final class RideRecording {
     }
 
     RideRecording(PowerZones powerZones) {
+        this(powerZones, null);
+    }
+
+    RideRecording(PowerZones powerZones, HeartRateZones heartRateZones) {
         this.powerZones = powerZones;
+        this.heartRateZones = heartRateZones;
         powerZoneTime = powerZones == null ? null : new long[powerZones.count()];
     }
 
     void update(long elapsed, long interval, double meters, Integer watts, int pulse) {
         peakPower.update(elapsed, interval, watts);
         if (watts != null) {
+            PowerDistribution.record(powerDistribution, watts, interval);
             powerTotal += watts * (double) interval;
             powerTime += interval;
             if (powerZones != null) powerZoneTime[powerZones.indexFor(watts)] += interval;
         }
         if (pulse > 0) {
+            HeartRateDistribution.record(heartRateDistribution, pulse, interval);
             pulseTotal += pulse * (double) interval;
             pulseTime += interval;
         }
@@ -158,8 +171,10 @@ final class RideRecording {
         int last = finished.size() - 1;
         if (finished.get(last).elapsed() == elapsed) finished.set(last, end);
         else finished.add(end);
+        var pulse = HeartRateDistribution.snapshot(heartRateDistribution);
         return new Result(elapsed, averageWatts(), average(pulseTotal, pulseTime), List.copyOf(finished),
-            powerZoneTimes(), peakPower.bests());
+            powerZoneTimes(), peakPower.bests(), PowerDistribution.snapshot(powerDistribution),
+            pulse == null ? null : new HeartRateData(pulse, heartRateZones));
     }
 
     private PowerZoneTimes powerZoneTimes() {

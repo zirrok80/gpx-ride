@@ -30,12 +30,13 @@ final class RouteLibrary extends SQLiteOpenHelper {
     record Imported(String id, Route route) {}
     record SavedRide(long savedAt, boolean completed, long duration, double meters,
                      Integer watts, Integer pulse, Double kilojoules, RideRecording.PowerZoneTimes powerZoneTimes,
-                     PeakPower.Bests peakPower, long id) {}
+                     PeakPower.Bests peakPower, long id, PowerDistribution powerDistribution,
+                     RideRecording.HeartRateData heartRate) {}
     record Statistics(long rides, double meters, long duration, double climb, long ridesWithClimb,
                       double kilojoules, long ridesWithPower, PeakPower.Bests peaks) {}
 
     RouteLibrary(Context context) {
-        super(context.getApplicationContext(), "routes.db", null, 6);
+        super(context.getApplicationContext(), "routes.db", null, 8);
         routesDirectory = new File(context.getFilesDir(), "routes");
         assets = context.getAssets();
     }
@@ -66,6 +67,11 @@ final class RouteLibrary extends SQLiteOpenHelper {
                 db.execSQL("ALTER TABLE rides ADD COLUMN peak_20m INTEGER");
             }
             if (oldVersion < 6) db.execSQL("ALTER TABLE rides ADD COLUMN climb_meters REAL");
+            if (oldVersion < 7) db.execSQL("ALTER TABLE rides ADD COLUMN power_distribution BLOB");
+            if (oldVersion < 8) {
+                db.execSQL("ALTER TABLE rides ADD COLUMN heart_rate_distribution BLOB");
+                db.execSQL("ALTER TABLE rides ADD COLUMN heart_rate_zones TEXT");
+            }
         }
         if (oldVersion == 2) {
             db.execSQL("""
@@ -94,6 +100,9 @@ final class RouteLibrary extends SQLiteOpenHelper {
                 peak_1m INTEGER,
                 peak_5m INTEGER,
                 peak_20m INTEGER,
+                power_distribution BLOB,
+                heart_rate_distribution BLOB,
+                heart_rate_zones TEXT,
                 trace BLOB NOT NULL
             )
             """);
@@ -200,16 +209,18 @@ final class RouteLibrary extends SQLiteOpenHelper {
         List<SavedRide> rides = new ArrayList<>();
         try (var row = getReadableDatabase().rawQuery("""
                 SELECT saved_at, completed, duration, meters, watts, pulse, kilojoules, power_zone_times,
-                    peak_5s, peak_1m, peak_5m, peak_20m, id
+                    peak_5s, peak_1m, peak_5m, peak_20m, id, power_distribution, heart_rate_distribution, heart_rate_zones
                 FROM rides WHERE route_id = ? ORDER BY id DESC
                 """, new String[] {rideRouteId(id)})) {
             while (row.moveToNext()) {
                 long duration = row.getLong(2);
+                var pulse = HeartRateDistribution.restore(row.getBlob(14), duration);
+                var heartRate = pulse == null ? null : new RideRecording.HeartRateData(pulse, HeartRateZones.restore(row.getString(15)));
                 rides.add(new SavedRide(row.getLong(0), row.getInt(1) != 0, duration, row.getDouble(3),
                     row.isNull(4) ? null : row.getInt(4), row.isNull(5) ? null : row.getInt(5),
                     row.isNull(6) ? null : row.getDouble(6),
                     RideRecording.PowerZoneTimes.restore(row.getString(7), duration),
-                    readPeaks(row, 8), row.getLong(12)));
+                    readPeaks(row, 8), row.getLong(12), PowerDistribution.restore(row.getBlob(13), duration), heartRate));
             }
         }
         return rides;
@@ -300,6 +311,12 @@ final class RouteLibrary extends SQLiteOpenHelper {
         values.put("peak_1m", peaks.oneMinute());
         values.put("peak_5m", peaks.fiveMinutes());
         values.put("peak_20m", peaks.twentyMinutes());
+        if (result.powerDistribution() != null) values.put("power_distribution", result.powerDistribution().encode());
+        var heartRate = result.heartRate();
+        if (heartRate != null) {
+            values.put("heart_rate_distribution", heartRate.distribution().encode());
+            if (heartRate.zones() != null) values.put("heart_rate_zones", heartRate.zones().serialize());
+        }
         values.put("trace", result.trace());
         SQLiteDatabase db = getWritableDatabase();
         db.beginTransaction();
