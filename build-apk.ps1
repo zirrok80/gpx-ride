@@ -1,5 +1,5 @@
 # Build with the installed Android SDK and JDK 17. Gradle is optional.
-param([switch] $TrainerOnly, [switch] $Dummy)
+param([switch] $TrainerOnly, [switch] $Dummy, [string] $OutputPath)
 
 $ErrorActionPreference = 'Stop'
 Set-Location -LiteralPath $PSScriptRoot
@@ -41,7 +41,8 @@ try {
     $outputName = if ($TrainerOnly) { 'GPX-Ride.apk' }
         elseif ($Dummy) { 'GPX-Ride-dummy.apk' }
         else { 'GPX-Ride-debug.apk' }
-    $output = Join-Path $buildDir $outputName
+    $output = if ($OutputPath) { $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputPath) }
+        else { Join-Path $buildDir $outputName }
 
     $sources = Get-ChildItem (Join-Path $source 'java') -Recurse -Filter '*.java' | ForEach-Object FullName
     Invoke-Tool $java (@('-encoding', 'UTF-8', '-source', '17', '-target', '17', '-classpath', $androidJar, '-d', $classes) + $sources)
@@ -68,6 +69,7 @@ try {
     Invoke-Tool (Join-Path $sdkTools 'apksigner.bat') @('sign', '--ks', $keystore,
         '--ks-pass', 'pass:android', '--key-pass', 'pass:android', '--out', $signed, $aligned)
     Invoke-Tool (Join-Path $sdkTools 'apksigner.bat') @('verify', $signed)
+    [IO.Directory]::CreateDirectory((Split-Path -Parent $output)) | Out-Null
     Copy-Item -LiteralPath $signed -Destination $output -Force
     Write-Output $output
 } finally {

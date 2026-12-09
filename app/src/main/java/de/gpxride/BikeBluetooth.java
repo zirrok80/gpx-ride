@@ -195,9 +195,9 @@ final class BikeBluetooth {
         return true;
     }
 
-    void update(double grade, int gear) {
+    void update(double grade, int gear, double windGrade) {
         Session trainer = sessions.get(DeviceKind.TRAINER);
-        if (trainer != null && trainer.running) trainer.update(grade, gear);
+        if (trainer != null && trainer.running) trainer.update(grade, gear, windGrade);
     }
 
     void pause() {
@@ -475,11 +475,12 @@ final class BikeBluetooth {
                 send(new byte[] {0}, 0, false);
                 send(new byte[] {7}, 7, false);
             }
-            update(grade, gear);
+            update(grade, gear, 0);
         }
 
-        void update(double grade, int gear) {
-            double applied = nativeShifting ? Math.max(-10, Math.min(16, grade)) : RidePhysics.ftmsGrade(grade, gear);
+        void update(double grade, int gear, double windGrade) {
+            double baseline = nativeShifting ? grade : RidePhysics.ftmsGrade(grade, gear);
+            double applied = Math.max(-10, Math.min(16, baseline + windGrade));
             if (nativeShifting && gear != lastGear) {
                 queue.removeIf(op -> op.streaming && op.value.length > 1 && op.value[0] == 4 && op.value[1] == 0x2a);
                 send(BikeProtocol.physical(gear, mass), -1, true);

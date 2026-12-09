@@ -193,6 +193,19 @@ final class Route {
         return Math.max(-35, Math.min(35, 100 * (b.elevation() - a.elevation()) / (end - start)));
     }
 
+    double headingRadians(double meters) {
+        Location from = at(meters - 15);
+        Location to = at(meters + 15);
+        if (from.segment() != to.segment()) {
+            Location here = at(meters);
+            if (from.segment() != here.segment()) from = here;
+            if (to.segment() != here.segment()) to = here;
+        }
+        double north = to.lat() - from.lat();
+        double east = wrapLongitude(to.lon() - from.lon()) * Math.cos(Math.toRadians((from.lat() + to.lat()) / 2));
+        return east == 0 && north == 0 ? Double.NaN : Math.atan2(east, north);
+    }
+
     static double wrapLongitude(double lon) {
         return ((lon + 540) % 360) - 180;
     }

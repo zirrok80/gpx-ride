@@ -8,8 +8,8 @@ import java.util.Arrays;
 final class BikeProtocol {
     static final byte[] RIDE_HELLO = {'R', 'i', 'd', 'e', 'O', 'n'};
     static final byte[] TRAINER_HELLO = {'R', 'i', 'd', 'e', 'O', 'n', 2, 1};
-    private static final int EASIER = 0x0600;
-    private static final int HARDER = 0x6000;
+    private static final int EASIER = 0x0100 | 0x0200; // Upper and lower left shifters.
+    private static final int HARDER = 0x1000 | 0x2000; // Upper and lower right shifters.
     private static final int SHIFT_BITS = EASIER | HARDER;
 
     record Metrics(int watts, double cadence, boolean hasPower) {

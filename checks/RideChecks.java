@@ -75,10 +75,18 @@ public final class RideChecks {
             "descents do not subtract ascent and later climbs accumulate");
 
         BikeProtocol.ShiftButtons buttons = new BikeProtocol.ShiftButtons();
-        require(buttons.update(hex("2308fffbffff0f12180a04080010000a04080110000a04080210000a0408031000")) == -1, "left paddle");
-        require(buttons.update(hex("2308fffbffff0f")) == 0, "held paddle");
+        require(buttons.update(hex("2308fffbffff0f12180a04080010000a04080110000a04080210000a0408031000")) == -1, "lower left shifter");
+        require(buttons.update(hex("2308fffbffff0f")) == 0, "held lower left shifter");
         require(buttons.update(hex("2308ffffffff0f")) == 0, "release");
-        require(buttons.update(hex("2308ffbfffff0f")) == 1, "right paddle");
+        require(buttons.update(hex("2308fffdffff0f")) == -1, "upper left shifter");
+        require(buttons.update(hex("2308fff9ffff0f")) == -1, "lower left shifter also works while upper is held");
+        require(buttons.update(hex("2308ffffffff0f")) == 0, "release both left shifters");
+        require(buttons.update(hex("2308ffbfffff0f")) == 1, "lower right shifter");
+        require(buttons.update(hex("2308ffffffff0f")) == 0, "release");
+        require(buttons.update(hex("2308ffdfffff0f")) == 1, "upper right shifter");
+        require(buttons.update(hex("2308ffdfffff0f")) == 0, "held upper right shifter");
+        require(buttons.update(hex("2308fff7ffff0f")) == 0 && buttons.update(hex("2308fffffeff0f")) == 0,
+            "drop buttons do not shift");
         require(buttons.update(hex("2308ff80")) == 0, "truncated controller packet");
 
         BikeProtocol.Metrics ftms = BikeProtocol.ftmsMetrics(hex("4400e803b000ed00"), new BikeProtocol.Metrics(0, 0));
@@ -133,6 +141,31 @@ public final class RideChecks {
             even = level.advance(0.2, 200, 0, 85);
         }
         require(up > 0 && even > up, "different speed for the same power");
+
+        var eastWind = RouteWind.Wind.fromForecast(5, 90);
+        double heading = flat.headingRadians(0);
+        require(Math.abs(eastWind.headwind(heading) - 5) < 1e-9
+            && Math.abs(eastWind.headwind(heading + Math.PI) + 5) < 1e-9
+            && Math.abs(eastWind.headwind(heading - Math.PI / 2)) < 1e-9
+            && Math.abs(eastWind.towardDegrees() - 270) < 1e-9 && Math.abs(eastWind.kmh() - 18) < 1e-9,
+            "wind points where it blows and reverses its effect when the route turns");
+        var windProfile = new RouteWind(List.of(
+            new RouteWind.Sample(0, RouteWind.Wind.fromForecast(5, 350)),
+            new RouteWind.Sample(100, RouteWind.Wind.fromForecast(5, 10))));
+        require(Math.abs(windProfile.at(50).towardDegrees() - 180) < 1e-9
+            && windProfile.at(50).kmh() > 17, "sample interpolation handles directions across north");
+
+        var against = new RidePhysics();
+        var with = new RidePhysics();
+        double againstSpeed = 0, withSpeed = 0;
+        for (int i = 0; i < 80; i++) {
+            againstSpeed = against.advance(0.2, 200, 0, 85, 5);
+            withSpeed = with.advance(0.2, 200, 0, 85, -5);
+        }
+        require(againstSpeed < even && even < withSpeed, "wind changes virtual speed at the same wattage");
+        require(RidePhysics.windGrade(8, 85, 5) > 0 && RidePhysics.windGrade(8, 85, -5) < 0
+            && RidePhysics.windGrade(8, 85, 0) == 0 && RidePhysics.windGrade(15, 85, 50) <= 3,
+            "trainer wind compensation changes grade in the expected direction and stays capped");
 
         RideRecording recording = new RideRecording();
         require(recording.averageWatts() == null && recording.kilojoules() == 0, "new ride has no power data");

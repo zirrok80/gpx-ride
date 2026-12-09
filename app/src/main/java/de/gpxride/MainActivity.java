@@ -56,6 +56,8 @@ import android.widget.TextView;
 
 import de.gpxride.BikeBluetooth.DeviceKind;
 
+import org.json.JSONException;
+
 import java.io.IOException;
 import java.io.InputStream;
 import java.text.DateFormat;
@@ -69,6 +71,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.function.IntUnaryOperator;
 
 public final class MainActivity extends Activity implements BikeBluetooth.Listener {
@@ -77,6 +80,10 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
     private static final int START_EDGE = 0xff80eb9f;
     private static final int START_EDGE_HIGHLIGHT = 0xffe6ffec;
     private static final int START_ICON = 0xff102519;
+    private static final long WIND_REFRESH_MS = 30 * 60_000L;
+    private static final String WIND_SIMULATION_KEY = "windSimulation";
+    private static final String[] WIND_DIRECTIONS = {"Norden", "Nordosten", "Osten", "Südosten",
+        "Süden", "Südwesten", "Westen", "Nordwesten"};
     private static final int PICK_GPX = 1;
     private static final int BT_PERMISSION = 2;
     private static final int ENABLE_BT = 3;
@@ -91,6 +98,7 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
 
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final ExecutorService fileReader = Executors.newSingleThreadExecutor();
+    private final ExecutorService weatherReader = Executors.newSingleThreadExecutor();
     private final RidePhysics physics = new RidePhysics();
     private RideRecording rideRecording = new RideRecording();
     private final Map<DeviceKind, DeviceRow> settingsDevices = new EnumMap<>(DeviceKind.class);
@@ -113,6 +121,8 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
     private ElevationView elevation;
     private PowerZoneBar powerZoneBar;
     private View mapReadout, mapControls, mapCredits, mapEmpty;
+    private View windBadge, windArrow;
+    private TextView windText, windCredit;
     private TextView title, summary, positionLabel, routeMetrics, notice, profileInfo, climbInfo;
     private TextView resultSubtitle;
     private Button settingsButton, settingsDemo, settingsFinish, settingsHistory;
@@ -142,6 +152,12 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
     private boolean profileDetail;
     private boolean showGhost;
     private boolean fastestGhost;
+    private boolean windSimulation;
+    private RouteWind routeWind;
+    private Future<?> windRequest;
+    private int windRequestGeneration;
+    private long windFetchedAt;
+    private double rideHeadwind;
     private DeviceKind pendingDevice = DeviceKind.TRAINER;
     private int loadGeneration;
     private double mass, distance, speed;
@@ -176,6 +192,7 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         prefs = getSharedPreferences("ride", MODE_PRIVATE);
         showGhost = prefs.getBoolean("showGhost", true);
         fastestGhost = prefs.getBoolean(FASTEST_GHOST_KEY, false);
+        windSimulation = prefs.getBoolean(WIND_SIMULATION_KEY, false);
         heartRateZones = HeartRateZones.restore(prefs.getString(HEART_RATE_ZONES_KEY, null));
         powerZones = PowerZones.restore(prefs.getString(POWER_ZONES_KEY, null));
         mass = prefs.getFloat("mass", (float) RidePhysics.DEFAULT_MASS);
@@ -288,20 +305,40 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         mapButtonsSize.setMargins(0, dp(10), dp(10), 0);
         surface.addView(mapControls, mapButtonsSize);
 
-        TextView credits = text("© OpenStreetMap-Mitwirkende", 10, BACKGROUND, false);
+        LinearLayout credits = row();
         mapCredits = credits;
-        credits.setBackground(shape(INK, 4, 0));
-        credits.setPadding(dp(5), dp(3), dp(5), dp(3));
-        credits.setOnClickListener(v -> {
-            try {
-                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://www.openstreetmap.org/copyright")));
-            } catch (android.content.ActivityNotFoundException ignored) {
-                toast("openstreetmap.org/copyright");
-            }
-        });
+        windCredit = mapCredit("Open-Meteo", "https://open-meteo.com/en/license");
+        credits.addView(windCredit);
+        credits.addView(mapCredit("© OpenStreetMap-Mitwirkende", "https://www.openstreetmap.org/copyright"),
+            start(-2, -2, 4));
         FrameLayout.LayoutParams creditSize = new FrameLayout.LayoutParams(-2, -2, Gravity.END | Gravity.BOTTOM);
         creditSize.setMargins(0, 0, dp(5), dp(5));
         surface.addView(credits, creditSize);
+
+        LinearLayout wind = row();
+        windBadge = wind;
+        wind.setGravity(Gravity.CENTER_VERTICAL);
+        wind.setBackground(shape(0xf0232323, 10, 0));
+        wind.setPadding(dp(8), dp(5), dp(8), dp(5));
+        wind.setFocusable(true);
+        wind.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
+        windArrow = new View(this);
+        Path arrow = new Path();
+        arrow.moveTo(10, 2);
+        arrow.lineTo(17, 15);
+        arrow.lineTo(10, 12);
+        arrow.lineTo(3, 15);
+        arrow.close();
+        windArrow.setBackground(centeredIcon(arrow, 20));
+        wind.addView(windArrow, new LinearLayout.LayoutParams(dp(20), dp(20)));
+        windText = text("", 12, INK, true);
+        windText.setPadding(dp(3), 0, 0, 0);
+        windText.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        wind.addView(windText);
+        FrameLayout.LayoutParams windSize = new FrameLayout.LayoutParams(-2, -2, Gravity.END | Gravity.BOTTOM);
+        windSize.setMarginEnd(dp(10));
+        windSize.bottomMargin = dp(28);
+        surface.addView(wind, windSize);
 
         mainAction = mapButton("", "Fahrt starten", v -> toggleRide());
         mainAction.setForegroundGravity(Gravity.CENTER);
@@ -324,6 +361,20 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         mapEmpty = button("GPX öffnen", true, v -> chooseGpx());
         surface.addView(mapEmpty, new FrameLayout.LayoutParams(dp(144), dp(46), Gravity.CENTER));
         mapColumn.addView(surface, new LinearLayout.LayoutParams(-1, 0, 1));
+    }
+
+    private TextView mapCredit(String label, String url) {
+        TextView credit = text(label, 10, BACKGROUND, false);
+        credit.setBackground(shape(INK, 4, 0));
+        credit.setPadding(dp(5), dp(3), dp(5), dp(3));
+        credit.setOnClickListener(v -> {
+            try {
+                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+            } catch (android.content.ActivityNotFoundException ignored) {
+                toast(url);
+            }
+        });
+        return credit;
     }
 
     private void createData() {
@@ -578,6 +629,7 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         feedback = value.hasElevation ? "" : "Keine Höhenwerte · Fahrt mit flachem Profil";
         map.route(value);
         elevation.route(value);
+        resetWind();
         refreshControls();
         refreshData();
     }
@@ -778,6 +830,23 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         profile.addView(massControls, top(-1, -2, 10));
         content.addView(button("Leistungszonen", false, v -> powerZoneEditor.open()), top(-1, dp(46), 12));
         content.addView(button("Herzfrequenzbereiche", false, v -> heartRateEditor.open()), top(-1, dp(46), 8));
+
+        LinearLayout weather = settingsSurface(content, 12);
+        Switch wind = new Switch(this);
+        wind.setText("Windsimulation");
+        wind.setTextSize(15);
+        wind.setTextColor(INK);
+        wind.setMinHeight(dp(48));
+        wind.setSwitchPadding(dp(8));
+        wind.setChecked(windSimulation);
+        wind.setOnCheckedChangeListener((view, enabled) -> {
+            windSimulation = enabled;
+            prefs.edit().putBoolean(WIND_SIMULATION_KEY, enabled).apply();
+            resetWind();
+        });
+        weather.addView(wind, top(-1, -2, 0));
+        weather.addView(text("Beeinflusst Tempo und Trainerwiderstand anhand der Winddaten von Open-Meteo.",
+            13, DIM, false));
     }
 
     private void createDisplaySettings() {
@@ -1464,6 +1533,7 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
     }
 
     private void startRide() {
+        requestWind();
         demoRide = dummyMode || !trainerReady;
         if (!demoRide && !bluetooth.start(route.grade(distance), gear, mass)) {
             feedback = "Trainer noch beschäftigt. Bitte kurz warten.";
@@ -1489,9 +1559,10 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
             double dt = Math.min(0.5, interval / 1000.0);
             elapsedMs += interval;
             tickAt = now;
+            double grade = route.grade(distance);
             if (demoRide) {
                 double cadence = 88 - (gear - RidePhysics.DEFAULT_GEAR) * 2.0;
-                int watts = (int) Math.round(170 + Math.max(0, route.grade(distance)) * 6 + 13 * Math.sin(elapsedMs / 6_000.0));
+                int watts = (int) Math.round(170 + Math.max(0, grade) * 6 + 13 * Math.sin(elapsedMs / 6_000.0));
                 metrics = new BikeProtocol.Metrics(watts, cadence);
             } else if (now - Math.max(startedAt, measurementAt) > 5_000) {
                 pauseRide();
@@ -1500,10 +1571,12 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
                 return;
             }
             Integer watts = measuredPower(now);
-            speed = physics.advance(dt, watts == null ? 0 : watts, route.grade(distance), mass);
+            double headwind = routeWind == null ? 0 : routeWind.at(distance).headwind(route.headingRadians(distance));
+            rideHeadwind += (headwind - rideHeadwind) * Math.min(1, dt / 2);
+            speed = physics.advance(dt, watts == null ? 0 : watts, grade, mass, rideHeadwind);
             distance = Math.min(route.length, distance + speed * dt);
             rideRecording.update(elapsedMs, Math.min(interval, 500), distance, watts, dummyMode ? dummyPulse() : livePulse);
-            if (!demoRide) bluetooth.update(route.grade(distance), gear);
+            if (!demoRide) updateTrainer();
             if (distance >= route.length) {
                 finishRide();
                 return;
@@ -1521,6 +1594,7 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         if (!demoRide) bluetooth.pause();
         physics.reset();
         speed = 0;
+        rideHeadwind = 0;
         getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         refreshControls();
         refreshData();
@@ -1629,9 +1703,13 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         int next = Math.max(RidePhysics.LOW_GEAR, Math.min(RidePhysics.HIGH_GEAR, gear + direction));
         if (next == gear) return;
         gear = next;
-        if (running && !demoRide) bluetooth.update(route.grade(distance), gear);
+        if (running && !demoRide) updateTrainer();
         refreshControls();
         refreshData();
+    }
+
+    private void updateTrainer() {
+        bluetooth.update(route.grade(distance), gear, RidePhysics.windGrade(speed, mass, rideHeadwind));
     }
 
     @Override public void metrics(BikeProtocol.Metrics value) {
@@ -1764,6 +1842,79 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         }
     }
 
+    private void resetWind() {
+        cancelWindRequest();
+        routeWind = null;
+        windFetchedAt = 0;
+        requestWind();
+        refreshWindBadge();
+    }
+
+    private void cancelWindRequest() {
+        ++windRequestGeneration;
+        if (windRequest != null) {
+            windRequest.cancel(true);
+            windRequest = null;
+        }
+    }
+
+    private void requestWind() {
+        if (!windSimulation || route == null || windRequest != null) return;
+        if (routeWind != null && SystemClock.elapsedRealtime() - windFetchedAt < WIND_REFRESH_MS) return;
+        if (dummyMode) {
+            routeWind = new RouteWind(List.of(new RouteWind.Sample(0, RouteWind.Wind.fromForecast(5, 135))));
+            windFetchedAt = SystemClock.elapsedRealtime();
+            refreshWindBadge();
+            return;
+        }
+        Route selected = route;
+        int generation = ++windRequestGeneration;
+        windRequest = weatherReader.submit(() -> {
+            RouteWind forecast;
+            try {
+                forecast = OpenMeteoWind.fetch(selected);
+            } catch (IOException | JSONException e) {
+                forecast = null;
+            }
+            RouteWind result = forecast;
+            ui.post(() -> {
+                if (generation != windRequestGeneration || isDestroyed()) return;
+                windRequest = null;
+                if (result != null) {
+                    routeWind = result;
+                    windFetchedAt = SystemClock.elapsedRealtime();
+                }
+                refreshWindBadge();
+            });
+        });
+        refreshWindBadge();
+    }
+
+    private void refreshWindBadge() {
+        boolean visible = windSimulation && route != null;
+        windBadge.setVisibility(visible ? View.VISIBLE : View.GONE);
+        windCredit.setVisibility(visible && routeWind != null && !dummyMode ? View.VISIBLE : View.GONE);
+        if (!visible) return;
+        String label;
+        String spoken;
+        if (routeWind == null) {
+            windArrow.setVisibility(View.GONE);
+            label = windRequest == null ? "Wind nicht verfügbar" : "Wind lädt …";
+            spoken = label;
+        } else {
+            RouteWind.Wind wind = routeWind.at(distance);
+            int kmh = (int) Math.round(wind.kmh());
+            double direction = wind.towardDegrees();
+            windArrow.setVisibility(kmh > 0 ? View.VISIBLE : View.GONE);
+            windArrow.setRotation((float) direction);
+            label = format("%d km/h", kmh);
+            spoken = kmh == 0 ? "Windstill" : format("Wind %d Kilometer pro Stunde nach %s",
+                kmh, WIND_DIRECTIONS[(int) Math.round(direction / 45) % WIND_DIRECTIONS.length]);
+        }
+        if (!label.contentEquals(windText.getText())) windText.setText(label);
+        if (!spoken.equals(windBadge.getContentDescription())) windBadge.setContentDescription(spoken);
+    }
+
     private String rideActionLabel() {
         if (running) return "Pause";
         if (importing) return "Lädt …";
@@ -1796,6 +1947,7 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         speedValue.setText(format("%.1f", 3.6 * speed));
         gearValue.setText(format("%02d", gear));
         if (route == null) return;
+        refreshWindBadge();
         double grade = route.grade(distance);
         double remainingKm = Math.max(0, route.length - distance) / 1000;
         String remaining = format(remainingKm < 1 ? "%.2f" : "%.1f", remainingKm);
@@ -2309,6 +2461,11 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         return meters >= 1_000 ? format("%.1f km", meters / 1_000) : format("%d m", Math.max(1, Math.round(meters)));
     }
 
+    @Override protected void onStart() {
+        super.onStart();
+        requestWind();
+    }
+
     @Override protected void onStop() {
         pauseRide();
         super.onStop();
@@ -2322,6 +2479,8 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
     @Override protected void onDestroy() {
         ++loadGeneration;
         startActionPulse.cancel();
+        cancelWindRequest();
+        weatherReader.shutdownNow();
         ui.removeCallbacksAndMessages(null);
         fileReader.execute(library::close);
         fileReader.shutdown();
