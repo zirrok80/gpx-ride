@@ -51,7 +51,8 @@ final class RideRecording {
         }
     }
 
-    record Result(long duration, Integer watts, Integer pulse, List<Sample> samples, PowerZoneTimes powerZoneTimes) {
+    record Result(long duration, Integer watts, Integer pulse, List<Sample> samples, PowerZoneTimes powerZoneTimes,
+                  PeakPower.Bests peakPower) {
         double distanceAt(long elapsed) {
             int low = 0, high = samples.size() - 1;
             while (low < high) {
@@ -88,11 +89,12 @@ final class RideRecording {
                 latestDistance = meters;
             }
             if (values.get(0).elapsed() != 0 || values.get(0).meters() != 0 || latestTime != duration) return null;
-            return new Result(duration, watts, pulse, List.copyOf(values), null);
+            return new Result(duration, watts, pulse, List.copyOf(values), null, PeakPower.Bests.EMPTY);
         }
     }
 
     private final List<Sample> samples = new ArrayList<>(List.of(new Sample(0, 0)));
+    private final PeakPower peakPower = new PeakPower();
     final PowerZones powerZones;
     private final long[] powerZoneTime;
     private long sampleInterval = 1_000;
@@ -109,6 +111,7 @@ final class RideRecording {
     }
 
     void update(long elapsed, long interval, double meters, Integer watts, int pulse) {
+        peakPower.update(elapsed, interval, watts);
         if (watts != null) {
             powerTotal += watts * (double) interval;
             powerTime += interval;
@@ -145,13 +148,18 @@ final class RideRecording {
         return powerZoneTime[zone];
     }
 
+    void breakPowerInterval() {
+        peakPower.breakInterval();
+    }
+
     Result finish(long elapsed, double meters) {
         List<Sample> finished = new ArrayList<>(samples);
         Sample end = new Sample(elapsed, meters);
         int last = finished.size() - 1;
         if (finished.get(last).elapsed() == elapsed) finished.set(last, end);
         else finished.add(end);
-        return new Result(elapsed, averageWatts(), average(pulseTotal, pulseTime), List.copyOf(finished), powerZoneTimes());
+        return new Result(elapsed, averageWatts(), average(pulseTotal, pulseTime), List.copyOf(finished),
+            powerZoneTimes(), peakPower.bests());
     }
 
     private PowerZoneTimes powerZoneTimes() {

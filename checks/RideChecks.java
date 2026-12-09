@@ -19,6 +19,8 @@ public final class RideChecks {
             """);
         require(climb.name.equals("Steigungstest"), "track name");
         require(climb.hasElevation && Math.abs(climb.climb - 14) < 0.01, "ascent");
+        require(Math.abs(climb.climbTo(climb.length / 4) - 3.5) < 0.01
+            && climb.climbTo(climb.length) == climb.climb, "partial ascent uses only the portion ridden");
         require(Math.abs(climb.at(climb.length / 2).elevation() - 107) < 0.01, "elevation interpolation");
         require(Math.abs(climb.grade(100) - 6.3) < 0.1, "grade depends on distance");
         require(climb.climbs.size() == 1 && climb.nextClimb(50).averageGrade() > 6, "climb forecast");
@@ -60,6 +62,17 @@ public final class RideChecks {
             """);
         require(gap.length < 230 && gap.climb == 0 && gap.grade(gap.length / 2) == 0, "track segment gap");
         require(gap.climbs.isEmpty(), "track segment gap is not a climb");
+        require(gap.climbTo(gap.length * 0.75) == 0, "partial ascent ignores elevation jumps between segments");
+
+        Route rollingHills = route("""
+            <gpx><rte>
+            <rtept lat="0" lon="0"><ele>100</ele></rtept><rtept lat="0" lon=".001"><ele>112</ele></rtept>
+            <rtept lat="0" lon=".002"><ele>102</ele></rtept><rtept lat="0" lon=".003"><ele>114</ele></rtept>
+            </rte></gpx>
+            """);
+        require(Math.abs(rollingHills.climbTo(rollingHills.length * 0.5) - 12) < 0.01
+            && Math.abs(rollingHills.climbTo(rollingHills.length * 5 / 6) - 18) < 0.01,
+            "descents do not subtract ascent and later climbs accumulate");
 
         BikeProtocol.ShiftButtons buttons = new BikeProtocol.ShiftButtons();
         require(buttons.update(hex("2308fffbffff0f12180a04080010000a04080110000a04080210000a0408031000")) == -1, "left paddle");
@@ -135,6 +148,36 @@ public final class RideChecks {
         require(result.equals(restored), "comparison replay round trip");
         require(RideRecording.Result.fromTrace(3_000, 80, 125, new byte[17]) == null, "invalid replay is ignored");
         require(result.powerZoneTimes() == null, "rides without configured zones have no zone distribution");
+        require(result.peakPower().equals(PeakPower.Bests.EMPTY), "short ride has no full power interval");
+
+        PeakPower rolling = new PeakPower();
+        rolling.update(2_000, 2_000, 100);
+        rolling.update(3_000, 1_000, 500);
+        rolling.update(8_000, 5_000, 200);
+        require(rolling.bests().fiveSeconds() == 260, "peak can occur between sample endpoints");
+
+        RideRecording interrupted = new RideRecording();
+        interrupted.update(3_000, 3_000, 15, 350, 0);
+        interrupted.breakPowerInterval();
+        interrupted.update(6_000, 3_000, 25, 350, 0);
+        interrupted.update(7_000, 1_000, 25, null, 0);
+        interrupted.update(10_000, 3_000, 32, 350, 0);
+        interrupted.update(14_000, 3_000, 39, 350, 0);
+        require(interrupted.finish(14_000, 39).peakPower().equals(PeakPower.Bests.EMPTY),
+            "pauses, missing power, and unsampled portions of ticks split power windows");
+        interrupted.update(16_000, 2_000, 44, 0, 0);
+        require(interrupted.finish(16_000, 44).peakPower().fiveSeconds() == 210, "zero watts count as measured power");
+        interrupted.breakPowerInterval();
+        require(interrupted.finish(16_000, 44).peakPower().fiveSeconds() == 210, "pausing keeps recorded bests");
+
+        PeakPower sustained = new PeakPower();
+        sustained.update(1_200_000, 1_200_000, 180);
+        sustained.update(1_260_000, 60_000, 300);
+        require(sustained.bests().equals(new PeakPower.Bests(300, 300, 204, 186)),
+            "all four durations return the highest time-weighted average");
+        require(PeakPower.isNewBest(200, 199) && PeakPower.isNewBest(200, null)
+            && !PeakPower.isNewBest(200, 200) && !PeakPower.isNewBest(199, 200)
+            && !PeakPower.isNewBest(null, null), "only a first or strictly better measured value sets a record");
 
         RideRecording.Result faster = new RideRecording().finish(2_000, 14);
         RideRecording.Result tied = new RideRecording().finish(2_000, 14);

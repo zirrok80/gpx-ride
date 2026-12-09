@@ -29,19 +29,34 @@ final class Route {
         this.length = points.get(points.size() - 1).meters();
         this.hasElevation = hasElevation;
 
+        climb = ascentThrough(length);
+        climbs = hasElevation ? findClimbs() : List.of();
+    }
+
+    double climbTo(double meters) {
+        if (meters <= 0 || !hasElevation) return 0;
+        return meters >= length ? climb : ascentThrough(meters);
+    }
+
+    private double ascentThrough(double meters) {
         double ascent = 0;
         double reference = points.get(0).elevation();
         for (int i = 1; i < points.size(); i++) {
             Point point = points.get(i);
-            if (point.segment() != points.get(i - 1).segment()) {
+            Point previous = points.get(i - 1);
+            if (point.meters() > meters) {
+                double fraction = (meters - previous.meters()) / (point.meters() - previous.meters());
+                double end = previous.elevation() + fraction * (point.elevation() - previous.elevation());
+                return ascent + Math.max(0, end - reference);
+            }
+            if (point.segment() != previous.segment()) {
                 reference = point.elevation();
             } else if (Math.abs(point.elevation() - reference) >= 3 || i == points.size() - 1) {
                 ascent += Math.max(0, point.elevation() - reference);
                 reference = point.elevation();
             }
         }
-        climb = ascent;
-        climbs = hasElevation ? findClimbs() : List.of();
+        return ascent;
     }
 
     Climb nextClimb(double meters) {

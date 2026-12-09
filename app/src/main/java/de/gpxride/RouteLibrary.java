@@ -2,6 +2,8 @@ package de.gpxride;
 
 import android.content.ContentValues;
 import android.content.Context;
+import android.content.res.AssetManager;
+import android.database.Cursor;
 import android.database.sqlite.SQLiteDatabase;
 import android.database.sqlite.SQLiteOpenHelper;
 
@@ -19,17 +21,23 @@ import java.util.regex.Pattern;
 final class RouteLibrary extends SQLiteOpenHelper {
     private static final long MAX_GPX_BYTES = 20 * 1024 * 1024;
     private static final Pattern ROUTE_ID = Pattern.compile("[0-9a-f]{64}");
+    private static final String DEMO_ID = "demo";
     private final File routesDirectory;
+    private final AssetManager assets;
 
     record Entry(String id, String name, double meters, double climb, boolean elevation,
                  boolean favorite, long lastRidden) {}
     record Imported(String id, Route route) {}
     record SavedRide(long savedAt, boolean completed, long duration, double meters,
-                     Integer watts, Integer pulse, Double kilojoules, RideRecording.PowerZoneTimes powerZoneTimes) {}
+                     Integer watts, Integer pulse, Double kilojoules, RideRecording.PowerZoneTimes powerZoneTimes,
+                     PeakPower.Bests peakPower, long id) {}
+    record Statistics(long rides, double meters, long duration, double climb, long ridesWithClimb,
+                      double kilojoules, long ridesWithPower, PeakPower.Bests peaks) {}
 
     RouteLibrary(Context context) {
-        super(context.getApplicationContext(), "routes.db", null, 4);
+        super(context.getApplicationContext(), "routes.db", null, 6);
         routesDirectory = new File(context.getFilesDir(), "routes");
+        assets = context.getAssets();
     }
 
     @Override public void onCreate(SQLiteDatabase db) {
@@ -49,7 +57,16 @@ final class RouteLibrary extends SQLiteOpenHelper {
 
     @Override public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
         if (oldVersion < 3) createRideHistory(db);
-        else if (oldVersion < 4) db.execSQL("ALTER TABLE rides ADD COLUMN power_zone_times TEXT");
+        else {
+            if (oldVersion < 4) db.execSQL("ALTER TABLE rides ADD COLUMN power_zone_times TEXT");
+            if (oldVersion < 5) {
+                db.execSQL("ALTER TABLE rides ADD COLUMN peak_5s INTEGER");
+                db.execSQL("ALTER TABLE rides ADD COLUMN peak_1m INTEGER");
+                db.execSQL("ALTER TABLE rides ADD COLUMN peak_5m INTEGER");
+                db.execSQL("ALTER TABLE rides ADD COLUMN peak_20m INTEGER");
+            }
+            if (oldVersion < 6) db.execSQL("ALTER TABLE rides ADD COLUMN climb_meters REAL");
+        }
         if (oldVersion == 2) {
             db.execSQL("""
                 INSERT INTO rides (route_id, completed, duration, meters, watts, pulse, trace)
@@ -68,10 +85,15 @@ final class RouteLibrary extends SQLiteOpenHelper {
                 completed INTEGER NOT NULL,
                 duration INTEGER NOT NULL,
                 meters REAL NOT NULL,
+                climb_meters REAL,
                 watts INTEGER,
                 pulse INTEGER,
                 kilojoules REAL,
                 power_zone_times TEXT,
+                peak_5s INTEGER,
+                peak_1m INTEGER,
+                peak_5m INTEGER,
+                peak_20m INTEGER,
                 trace BLOB NOT NULL
             )
             """);
@@ -127,6 +149,12 @@ final class RouteLibrary extends SQLiteOpenHelper {
         }
     }
 
+    Route loadDemo() throws Exception {
+        try (InputStream source = assets.open("demo.gpx")) {
+            return Route.read(source, "Teststrecke");
+        }
+    }
+
     List<Entry> entries() {
         List<Entry> entries = new ArrayList<>();
         try (var result = getReadableDatabase().rawQuery("""
@@ -171,7 +199,8 @@ final class RouteLibrary extends SQLiteOpenHelper {
     List<SavedRide> savedRides(String id) {
         List<SavedRide> rides = new ArrayList<>();
         try (var row = getReadableDatabase().rawQuery("""
-                SELECT saved_at, completed, duration, meters, watts, pulse, kilojoules, power_zone_times
+                SELECT saved_at, completed, duration, meters, watts, pulse, kilojoules, power_zone_times,
+                    peak_5s, peak_1m, peak_5m, peak_20m, id
                 FROM rides WHERE route_id = ? ORDER BY id DESC
                 """, new String[] {rideRouteId(id)})) {
             while (row.moveToNext()) {
@@ -179,42 +208,117 @@ final class RouteLibrary extends SQLiteOpenHelper {
                 rides.add(new SavedRide(row.getLong(0), row.getInt(1) != 0, duration, row.getDouble(3),
                     row.isNull(4) ? null : row.getInt(4), row.isNull(5) ? null : row.getInt(5),
                     row.isNull(6) ? null : row.getDouble(6),
-                    RideRecording.PowerZoneTimes.restore(row.getString(7), duration)));
+                    RideRecording.PowerZoneTimes.restore(row.getString(7), duration),
+                    readPeaks(row, 8), row.getLong(12)));
             }
         }
         return rides;
     }
 
-    void saveRide(String id, RideRecording.Result result, boolean completed, Double kilojoules) {
+    PeakPower.Bests bestPowerBefore(Long rideId) {
+        String selection = rideId == null ? "" : " WHERE id < ?";
+        String[] args = rideId == null ? null : new String[] {Long.toString(rideId)};
+        try (var row = getReadableDatabase().rawQuery(
+            "SELECT MAX(peak_5s), MAX(peak_1m), MAX(peak_5m), MAX(peak_20m) FROM rides" + selection, args)) {
+            row.moveToFirst();
+            return readPeaks(row, 0);
+        }
+    }
+
+    private static PeakPower.Bests readPeaks(Cursor row, int start) {
+        return new PeakPower.Bests(row.isNull(start) ? null : row.getInt(start),
+            row.isNull(start + 1) ? null : row.getInt(start + 1),
+            row.isNull(start + 2) ? null : row.getInt(start + 2),
+            row.isNull(start + 3) ? null : row.getInt(start + 3));
+    }
+
+    Statistics statistics() {
+        SQLiteDatabase db = getReadableDatabase();
+        try (var row = db.rawQuery("""
+                SELECT COUNT(*), COALESCE(SUM(rides.meters), 0), COALESCE(SUM(duration), 0),
+                    COALESCE(SUM(kilojoules), 0), COUNT(kilojoules),
+                    MAX(peak_5s), MAX(peak_1m), MAX(peak_5m), MAX(peak_20m),
+                    COALESCE(SUM(COALESCE(climb_meters, CASE WHEN completed = 1 AND elevation = 1 THEN climb END)), 0),
+                    COUNT(COALESCE(climb_meters, CASE WHEN completed = 1 AND elevation = 1 THEN climb END))
+                FROM rides LEFT JOIN routes ON routes.id = rides.route_id
+                """, null)) {
+            row.moveToFirst();
+            var peaks = readPeaks(row, 5);
+            double climb = row.getDouble(9);
+            long ridesWithClimb = row.getLong(10);
+            // Older partial rides only stored the endpoint. Read each route once to recover its ridden ascent.
+            try (var legacy = db.rawQuery("""
+                    SELECT rides.route_id, rides.meters FROM rides
+                    LEFT JOIN routes ON routes.id = rides.route_id
+                    WHERE climb_meters IS NULL AND (rides.route_id = ? OR (completed = 0 AND elevation = 1))
+                    ORDER BY rides.route_id
+                    """, new String[] {DEMO_ID})) {
+                String previous = null;
+                Route route = null;
+                while (legacy.moveToNext()) {
+                    String id = legacy.getString(0);
+                    if (!id.equals(previous)) {
+                        previous = id;
+                        route = loadHistoricalRoute(id);
+                    }
+                    if (route != null && route.hasElevation) {
+                        climb += route.climbTo(legacy.getDouble(1));
+                        ridesWithClimb++;
+                    }
+                }
+            }
+            return new Statistics(row.getLong(0), row.getDouble(1), row.getLong(2), climb, ridesWithClimb,
+                row.getDouble(3), row.getLong(4), peaks);
+        }
+    }
+
+    private Route loadHistoricalRoute(String id) {
+        try {
+            return id.equals(DEMO_ID) ? loadDemo() : load(id);
+        } catch (Exception e) {
+            android.util.Log.w("GPXRide", "Could not read historical ride elevations", e);
+            return null;
+        }
+    }
+
+    long saveRide(String id, Route riddenRoute, RideRecording.Result result, boolean completed, Double kilojoules) {
         long savedAt = System.currentTimeMillis();
         var values = new ContentValues();
         values.put("route_id", rideRouteId(id));
         values.put("saved_at", savedAt);
         values.put("completed", completed);
         values.put("duration", result.duration());
-        values.put("meters", result.distanceAt(result.duration()));
+        double meters = result.distanceAt(result.duration());
+        values.put("meters", meters);
+        if (riddenRoute.hasElevation) values.put("climb_meters", riddenRoute.climbTo(meters));
         values.put("watts", result.watts());
         values.put("pulse", result.pulse());
         values.put("kilojoules", kilojoules);
         if (result.powerZoneTimes() != null) values.put("power_zone_times", result.powerZoneTimes().serialize());
+        var peaks = result.peakPower();
+        values.put("peak_5s", peaks.fiveSeconds());
+        values.put("peak_1m", peaks.oneMinute());
+        values.put("peak_5m", peaks.fiveMinutes());
+        values.put("peak_20m", peaks.twentyMinutes());
         values.put("trace", result.trace());
         SQLiteDatabase db = getWritableDatabase();
         db.beginTransaction();
         try {
-            db.insertOrThrow("rides", null, values);
+            long rowId = db.insertOrThrow("rides", null, values);
             if (id != null) {
                 var route = new ContentValues();
                 route.put("last_ridden", savedAt);
                 db.update("routes", route, "id = ?", new String[] {id});
             }
             db.setTransactionSuccessful();
+            return rowId;
         } finally {
             db.endTransaction();
         }
     }
 
     private static String rideRouteId(String id) {
-        return id == null ? "demo" : id;
+        return id == null ? DEMO_ID : id;
     }
 
     private File routeFile(String id) throws IOException {
