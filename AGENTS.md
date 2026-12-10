@@ -20,7 +20,7 @@ Die Java-Dateien liegen unter [app/src/main/java/de/gpxride](app/src/main/java/d
 
 ## Stand vom 10.12.2026
 
-- Das Handy-Release **0.1.4** stammt aus Commit `f74977c`. Der spätere Commit `fa3dd80` richtet Dauer und Prozentanteil in den Zonenlisten aus und gehört zum Entwicklungsstand.
+- Das Handy-Release **0.1.5** enthält ausgerichtete Dauer- und Prozentspalten in den Zonenlisten, grüne Schalter, automatisch speichernde Einstellungen und Steigungsfarben im Höhenprofil.
 - Die GPX-Auswahl läuft über **Touren → GPX importieren** oder **GPX öffnen** auf der leeren Karte. Beim Streckenwechsel während einer Fahrt bleibt die Abfrage zum Speichern, Löschen oder Abbrechen erhalten. Vorzeitiges Beenden läuft über **Pause → ■** auf der Karte.
 - **Aktivitäten** zeigt die Fahrten der geöffneten Strecke. Die Gesamtsummen und Leistungsbestwerte aller Strecken stehen unter **Statistiken**.
 - Am echten Rad stehen noch die Prüfung der oberen Zwift-Schaltknöpfe und der Windeffekt am KICKR CORE 2 aus. Die Schaltcodes wurden per Pakettest geprüft. Windberechnung, Live-Wetterabruf und Anzeige wurden im Emulator geprüft.
