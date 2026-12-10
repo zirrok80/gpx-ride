@@ -33,6 +33,8 @@ Bei einem Zwift Ride V2 ab Firmware 1.3 kann es nötig sein, die Lenkerknöpfe z
 
 ## Entwickeln und prüfen
 
+Die [Projektübergabe für weitere Chats](AGENTS.md) fasst Code-Einstieg, Release-Ablauf und offene Hardwaretests zusammen.
+
 Neue Funktionen sammeln und im Dummy-Emulator prüfen. Ein neues Handy-Release mit **GPX-Ride.apk** und erhöhter Versionsnummer erst erstellen, wenn der Projektbesitzer es ausdrücklich beauftragt.
 
 Unter Windows startet dieses Kommando die Test-App im Android-Emulator. Es baut den aktuellen Stand, übernimmt die Installation im Emulator und öffnet die App. Nach einer Änderung denselben Befehl erneut ausführen.

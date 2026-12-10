@@ -1,0 +1,27 @@
+# GPX Ride – Einstieg für weitere Chats
+
+Arbeite im Git-Repo von GPX Ride, in der aktuellen Windows-Umgebung unter `D:/KI/vscode-projects/gpx-ride`. Die [README](README.md) beschreibt Bedienung, Build und Schnittstellen. Prüfe zu Beginn `git status --short` und `git log -5 --oneline`.
+
+## Entwickeln und veröffentlichen
+
+- GPX Ride ist eine native Android-App in Java für Android 12 und neuer. Die Befehle laufen im Projektordner. Windows-Builds verwenden `JAVA_HOME` für JDK 17 und `ANDROID_HOME` für Android SDK und Build Tools 36.0.0.
+- Automatisierte Prüfungen laufen mit `powershell -NoProfile -ExecutionPolicy Bypass -File ./checks/run.ps1`. UI-Änderungen lassen sich mit `powershell -NoProfile -ExecutionPolicy Bypass -File ./run-dummy.ps1` testen. Der Dummy verwendet die separate App-ID `de.gpxride.dummy` und simuliert Trainer, Puls und Schaltung. `-Gpx` kopiert eine Teststrecke in den Emulator.
+- Ein Handy-Release entsteht auf ausdrücklichen Auftrag. Erhöhe `versionCode` und `versionName` in [app/build.gradle](app/build.gradle) und [build-apk.ps1](build-apk.ps1). Baue mit `./build-apk.ps1 -TrainerOnly` die Datei `build/GPX-Ride.apk` mit der App-ID `de.gpxride`. Für einen separaten Hardwaretest kann `-OutputPath` die APK in einem eigenen Ordner ablegen.
+- Für Updates auf einem bestehenden Handy dieselbe Signatur verwenden. Das Windows-Skript nutzt `build/debug.keystore`. Bei einem Rechnerwechsel den vorhandenen Schlüssel geschützt übertragen. APKs, Schlüssel und lokale Build-Dateien gehören in Git-ignorierte Verzeichnisse.
+
+## Wo der Code liegt
+
+Die Java-Dateien liegen unter [app/src/main/java/de/gpxride](app/src/main/java/de/gpxride).
+
+- `MainActivity.java` enthält die Fahransicht, Einstellungen, Tourenbibliothek, Aktivitäten und das Fahrtergebnis. `RideColors.java` enthält die Graphit-Palette. `ResultPager.java` und `DistributionChart.java` gehören zur Ergebnisansicht.
+- `Route.java` liest GPX und berechnet Position, Steigung und Anstiege. `RouteMap.java` zeichnet die Strecke über OpenStreetMap. `RidePhysics.java` berechnet das virtuelle Tempo. `RouteWind.java` und `OpenMeteoWind.java` liefern Wind entlang der Strecke, wenn der Schalter im Fahrprofil aktiv ist.
+- `BikeBluetooth.java` verwaltet BLE-Verbindungen und steuert den Trainer per Zwift-Protokoll oder FTMS. `BikeProtocol.java` codiert Befehle und liest Messwerte und Tastendrücke. Am Zwift Ride schalten beide linken Tasten leichter und beide rechten härter.
+- `RideRecording.java` zeichnet Fahrtdaten auf. `RouteLibrary.java` verwaltet GPX-Dateien und Fahrten lokal. Bei Änderungen am SQLite-Schema alte Fahrten per Migration weiter unterstützen. Leistungs- und Pulsdiagramme verwenden gespeicherte Messzeiten und die beim Fahrtstart gültigen Zonen. Alte Fahrten können nur den Durchschnittspuls enthalten.
+
+## Stand vom 10.12.2026
+
+- Das Handy-Release **0.1.4** stammt aus Commit `f74977c`. Der spätere Commit `fa3dd80` richtet Dauer und Prozentanteil in den Zonenlisten aus und gehört zum Entwicklungsstand.
+- Die GPX-Auswahl läuft über **Touren → GPX importieren** oder **GPX öffnen** auf der leeren Karte. Beim Streckenwechsel während einer Fahrt bleibt die Abfrage zum Speichern, Löschen oder Abbrechen erhalten. Vorzeitiges Beenden läuft über **Pause → ■** auf der Karte.
+- **Aktivitäten** zeigt die Fahrten der geöffneten Strecke. Die Gesamtsummen und Leistungsbestwerte aller Strecken stehen unter **Statistiken**.
+- Am echten Rad stehen noch die Prüfung der oberen Zwift-Schaltknöpfe und der Windeffekt am KICKR CORE 2 aus. Die Schaltcodes wurden per Pakettest geprüft. Windberechnung, Live-Wetterabruf und Anzeige wurden im Emulator geprüft.
+- Zurückgestellt sind ein direkterer Komoot-Zugang und ein neuer Energievergleich. Der GPX-Import ist der bestehende Einstieg für Komoot-Strecken.
