@@ -52,6 +52,8 @@ import android.widget.RadioButton;
 import android.widget.RadioGroup;
 import android.widget.ScrollView;
 import android.widget.Switch;
+import android.widget.TableLayout;
+import android.widget.TableRow;
 import android.widget.TextView;
 
 import de.gpxride.BikeBluetooth.DeviceKind;
@@ -2355,21 +2357,42 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
     }
 
     private void addPowerZoneTimes(LinearLayout result, RideRecording.PowerZoneTimes zoneTimes) {
+        TableLayout table = addZoneTable(result);
         int count = zoneTimes.zones().count();
         long total = 0;
         for (long time : zoneTimes.milliseconds()) total += time;
         for (int i = 0; i < count; i++) {
             long time = zoneTimes.milliseconds().get(i);
             var zone = PowerZones.zone(count, i);
-            addZoneDuration(result, zone.name(), zone.color(), time, total);
+            addZoneDuration(table, zone.name(), zone.color(), time, total);
         }
     }
 
-    private void addZoneDuration(LinearLayout card, String label, int color, long time, long total) {
-        LinearLayout values = row();
-        values.addView(text(label, 13, color, false), weight(1));
-        values.addView(text(distributionTime(time, total), 13, INK, true));
-        card.addView(values, top(-1, -2, 9));
+    private TableLayout addZoneTable(LinearLayout card) {
+        TableLayout table = new TableLayout(this);
+        table.setColumnStretchable(0, true);
+        table.setColumnShrinkable(0, true);
+        card.addView(table);
+        return table;
+    }
+
+    private void addZoneDuration(TableLayout table, String label, int color, long time, long total) {
+        TableRow values = new TableRow(this);
+        values.addView(text(label, 13, color, false));
+        values.addView(zoneNumber(distributionDuration(time)));
+        values.addView(zoneNumber(distributionShare(time, total)));
+        TableLayout.LayoutParams size = new TableLayout.LayoutParams(-1, -2);
+        size.topMargin = dp(9);
+        table.addView(values, size);
+    }
+
+    private TextView zoneNumber(String value) {
+        TextView number = text(value, 13, INK, true);
+        number.setGravity(Gravity.END);
+        number.setSingleLine(true);
+        number.setFontFeatureSettings("tnum");
+        number.setPaddingRelative(dp(12), 0, 0, 0);
+        return number;
     }
 
     private void addPowerDistribution(LinearLayout content, PowerDistribution distribution, PowerZones zones) {
@@ -2399,13 +2422,13 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
 
         HeartRateZones zones = heartRate.zones();
         if (zones != null) {
-            LinearLayout zoneCard = settingsCard(content, "Herzfrequenzbereiche", 12);
+            TableLayout table = addZoneTable(settingsCard(content, "Herzfrequenzbereiche", 12));
             int count = HeartRateZones.ZONES.size();
             for (int i = 0; i < count; i++) {
                 var zone = HeartRateZones.ZONES.get(i);
                 int upper = i + 1 == count ? Integer.MAX_VALUE : zones.lower(i + 1);
                 long time = distribution.timeBetween(zones.lower(i), upper);
-                addZoneDuration(zoneCard, zone.name(), zone.color(), time, distribution.total);
+                addZoneDuration(table, zone.name(), zone.color(), time, distribution.total);
             }
         }
         return content;
@@ -2424,8 +2447,15 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
     }
 
     private static String distributionTime(long time, long total) {
-        String elapsed = time > 0 && time < 1_000 ? "< 1 s" : duration(time);
-        return format("%s · %.1f %%", elapsed, 100.0 * time / total);
+        return distributionDuration(time) + " · " + distributionShare(time, total);
+    }
+
+    private static String distributionDuration(long time) {
+        return time > 0 && time < 1_000 ? "< 1 s" : duration(time);
+    }
+
+    private static String distributionShare(long time, long total) {
+        return format("%.1f %%", 100.0 * time / total);
     }
 
     private static String resultDistance(double meters) {
