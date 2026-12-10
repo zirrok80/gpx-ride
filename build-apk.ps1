@@ -12,6 +12,36 @@ function Invoke-Tool {
     if ($LASTEXITCODE -ne 0) { throw "$Program exited with code $LASTEXITCODE" }
 }
 
+function Get-DummyLibraries {
+    param([string] $Cache, [string] $Work)
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $version = '1.75.0'
+    $libraries = [ordered]@{
+        'filament-android' = 'CFDA4DC400147DAF9D7433AEE71034B644BF01E928A5BC2FE8F84F53E569D73E'
+        'gltfio-android' = '1DB729E7E3B372EB00F09CF20A03E6A6EA539A74F640FAEB15E3ECAEEBA25DC3'
+    }
+    foreach ($name in $libraries.Keys) {
+        $file = "$name-$version.aar"
+        $archive = Join-Path $Cache $file
+        if (!(Test-Path -LiteralPath $archive) -or (Get-FileHash -LiteralPath $archive).Hash -ne $libraries[$name]) {
+            $download = Join-Path $Work $file
+            Invoke-WebRequest -UseBasicParsing -Uri "https://repo.maven.apache.org/maven2/com/google/android/filament/$name/$version/$file" -OutFile $download
+            if ((Get-FileHash -LiteralPath $download).Hash -ne $libraries[$name]) {
+                throw "Unexpected checksum for $file"
+            }
+            Copy-Item -LiteralPath $download -Destination $archive -Force
+        }
+        $folder = Join-Path $Work $name
+        [IO.Compression.ZipFile]::ExtractToDirectory($archive, $folder)
+        foreach ($abi in 'arm64-v8a', 'x86_64') {
+            $target = Join-Path $Work "lib/$abi"
+            [IO.Directory]::CreateDirectory($target) | Out-Null
+            Copy-Item (Join-Path $folder "jni/$abi/*.so") -Destination $target
+        }
+        Join-Path $folder 'classes.jar'
+    }
+}
+
 if (!$env:ANDROID_HOME -or !$env:JAVA_HOME) {
     throw 'Set ANDROID_HOME and JAVA_HOME to the Android SDK and JDK 17.'
 }
@@ -44,22 +74,30 @@ try {
     $output = if ($OutputPath) { $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputPath) }
         else { Join-Path $buildDir $outputName }
 
-    $sources = Get-ChildItem (Join-Path $source 'java') -Recurse -Filter '*.java' | ForEach-Object FullName
-    Invoke-Tool $java (@('-encoding', 'UTF-8', '-source', '17', '-target', '17', '-classpath', $androidJar, '-d', $classes) + $sources)
+    $edition = if ($Dummy) { 'dummy' } else { 'standard' }
+    $editionSources = Join-Path $PSScriptRoot "app/src/$edition/java"
+    $sources = Get-ChildItem (Join-Path $source 'java'), $editionSources -Recurse -Filter '*.java' | ForEach-Object FullName
+    $libraries = if ($Dummy) { @(Get-DummyLibraries $buildDir $work) } else { @() }
+    $classpath = (@($androidJar) + $libraries) -join [IO.Path]::PathSeparator
+    Invoke-Tool $java (@('-encoding', 'UTF-8', '-source', '17', '-target', '17', '-classpath', $classpath, '-d', $classes) + $sources)
     $classesJar = Join-Path $work 'classes.jar'
     Invoke-Tool $jar @('--create', '--file', $classesJar, '-C', $classes, '.')
-    Invoke-Tool (Join-Path $sdkTools 'd8.bat') @('--min-api', '31', '--lib', $androidJar, '--output', $dex, $classesJar)
+    Invoke-Tool (Join-Path $sdkTools 'd8.bat') (@('--min-api', '31', '--lib', $androidJar, '--output', $dex, $classesJar) + $libraries)
     Invoke-Tool $aapt @('compile', '--dir', (Join-Path $source 'res'), '-o', $resources)
     $manifest = [xml](Get-Content -Raw -LiteralPath (Join-Path $source 'AndroidManifest.xml'))
     $manifest.DocumentElement.SetAttribute('package', $applicationId)
     [void] $manifest.manifest.application.SetAttribute('label', 'http://schemas.android.com/apk/res/android', $appLabel)
     $manifest.Save($manifestPath)
     $linkOptions = @('link', '--manifest', $manifestPath, '-I', $androidJar,
-        '--version-code', '6', '--version-name', '0.1.5', '-o', $unaligned)
+        '--version-code', '7', '--version-name', '0.1.6', '-o', $unaligned)
     if (!$TrainerOnly) { $linkOptions += @('-A', (Join-Path $PSScriptRoot 'app/src/demo/assets')) }
     Invoke-Tool $aapt ($linkOptions + $resources)
     Invoke-Tool $jar @('--update', '--file', $unaligned, '-C', $dex, 'classes.dex')
-    Invoke-Tool (Join-Path $sdkTools 'zipalign.exe') @('-f', '4', $unaligned, $aligned)
+    if ($Dummy) {
+        Invoke-Tool $jar @('--update', '--no-compress', '--file', $unaligned,
+            '-C', $work, 'lib', '-C', (Join-Path $PSScriptRoot 'app/src/dummy'), 'assets')
+    }
+    Invoke-Tool (Join-Path $sdkTools 'zipalign.exe') @('-P', '16', '-f', '4', $unaligned, $aligned)
 
     if (!(Test-Path -LiteralPath $keystore)) {
         Invoke-Tool $keytool @('-genkeypair', '-keystore', $keystore, '-alias', 'androiddebugkey',

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" creator="GPX Ride" xmlns="http://www.topografix.com/GPX/1/1">
+  <trk><name>Freiburg · 3D-Testfahrt</name><trkseg>
+    <trkpt lat="47.9949740" lon="7.8372221"><ele>273.91</ele></trkpt>
+    <trkpt lat="47.9950170" lon="7.8371025"><ele>274.49</ele></trkpt>
+    <trkpt lat="47.9950631" lon="7.8369755"><ele>275.12</ele></trkpt>
+    <trkpt lat="47.9954588" lon="7.8372512"><ele>274.76</ele></trkpt>
+    <trkpt lat="47.9956681" lon="7.8374115"><ele>273.38</ele></trkpt>
+  </trkseg></trk>
+</gpx>

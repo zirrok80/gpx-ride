@@ -13,6 +13,8 @@ Komoot-Strecken werden als GPX-Datei importiert. Komoot verlangt für den Export
 
 Bei Strecken mit Höhendaten zeigt das Höhenprofil den nächsten Anstieg mit Entfernung, Länge und durchschnittlicher Steigung. Es markiert Abschnitte ab 5 % Steigung gelb und ab 10 % rot. **1 km** zeigt den nächsten Kilometer ab der aktuellen Position. GPX-Dateien ohne Höhenwerte lassen sich mit flachem Profil abfahren.
 
+Mit **Straße** oben rechts kannst du in die Fahrerperspektive mit Rennradlenker und Händen wechseln. Sie zeichnet die kommenden Kurven anhand der GPX-Koordinaten und verstärkt die Steigung optisch. Die Straßenmarkierungen folgen deinem virtuellen Tempo. In der Straßenansicht lädt die App im Hintergrund OpenStreetMap-Straßendaten für einen schmalen Korridor entlang des kommenden Streckenabschnitts. Daraus erscheinen Kreuzungen und Abzweigungen, wenn sich die GPX-Spur einer verbundenen Straße zuordnen lässt. An Kreuzungen markiert eine dezente Linie den eigenen Streckenverlauf. Die GPX-Kurven und Steigungen funktionieren auch offline. Über **Karte** kommst du zurück zur Streckenübersicht. [Straßendaten von OpenStreetMap](https://www.openstreetmap.org/copyright)
+
 Unter **Einstellungen → Fahrprofil → Herzfrequenzbereiche** kannst du aus Maximal- und Ruhepuls fünf Pulsbereiche berechnen und die vier Untergrenzen anpassen. Beim Verlassen der Seite übernimmt die App das gültige Profil automatisch. Bei ungültigen Werten kannst du sie korrigieren oder den Entwurf verwerfen. Die Pulszahl zeigt während der Fahrt die Farbe des aktuellen Bereichs. Mit **Bereiche zurücksetzen** kehrt die Pulsanzeige zur Standardfarbe zurück.
 
 Unter **Einstellungen → Fahrprofil → Leistungszonen** kannst du eine FTP in Watt eingeben und fünf, sechs oder sieben Bereiche berechnen. Die Untergrenzen lassen sich direkt anpassen. Die App übernimmt das gültige Profil beim Verlassen der Seite automatisch. Mit weniger Zonen fasst sie die oberen Bereiche zusammen. Die beim Start eingestellten Zonen bestimmen die Farbe der Wattzahl und die erfasste Zeit pro Bereich. Während der Fahrt zeigt der Balken zwischen den Messwerten die Zeitanteile von der niedrigsten bis zur höchsten Zone. Die Zeiten stehen im Fahrergebnis. Änderungen während einer Fahrt gelten ab der nächsten Fahrt.
@@ -44,6 +46,19 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\run-dummy.ps1
 ```
 
 In **GPX Ride Dummy** kann die Beispielstrecke oder eine beliebige GPX-Datei als Testfahrt gestartet werden. Fahrdaten, Puls und Gangwechsel sind simuliert. Mit **-Gpx** kann das Skript eine Datei in den Emulatorordner **Downloads / GPX-Ride** kopieren. **-Avd** wählt ein bestimmtes virtuelles Gerät.
+
+Im Dummy öffnet **Touren → Freiburg in 3D** die Kreuzung Stühlingerstraße/Klarastraße. **Touren → Bergstrecke in 3D** startet die rund 730 Meter lange Testfahrt auf der Schönbergstraße und der Ebringer Umgehungsstraße. Sie führt über eine kurvige Steigung zur Kuppe bei den Berghauser Matten und weiter in die Abfahrt. Filament bewegt die Kamera auf Augenhöhe entlang der Strecke. Über **Karte** und **3D** wechselst du die Ansicht. Beide vorbereiteten Modelle stehen offline zur Verfügung. Beim Start eines neuen Emulators aktiviert das Skript die Grafikbeschleunigung des Rechners. [Filament](https://github.com/google/filament)
+
+Die beiden Modelle wurden mit OSM2World 0.4.0 aus OpenStreetMap-Auszügen erzeugt. Für das Gelände nutzt der Export `NaturalNeighborInterpolator` mit den auf drei Bogensekunden heruntergerechneten Mapzen-Höhenkacheln. gltfpack komprimiert die GLB-Dateien und begrenzt ihre Texturen auf 256 Pixel. [OpenStreetMap-Mitwirkende](https://www.openstreetmap.org/copyright) · [OSM2World](https://osm2world.org/) · [Mapzen Terrain Tiles](https://registry.opendata.aws/terrain-tiles/)
+
+- Freiburg umfasst 47.99355° bis 47.99715° Nord und 7.8349° bis 7.83965° Ost. Die Höhenkacheln sind N47E007 und N48E007. Ein direkt auf der Strecke kartierter Baum ist im Modell ausgeblendet.
+- Ebringen umfasst 47.9478° bis 47.9588° Nord und 7.7790° bis 7.7958° Ost. Die Höhenkachel ist N47E007. Die Strecke folgt den OpenStreetMap-Wegen 236129924, 45566472, 236082693, 236082692 und 236050662. Ihre GPX-Höhen sind in Abständen von höchstens neun Metern auf der modellierten Fahrbahn abgetastet.
+
+Beim erneuten Ebringen-Export wird [ClipRoadTerrain.java](tools/ClipRoadTerrain.java) zwischen OSM2World und gltfpack ausgeführt. Der Schritt schneidet Gelände aus dem asphaltierten Bereich und verbindet die Schnittkante auf Fahrbahnhöhe. Er setzt außerdem die exportierten Materialien für Laub und Fahrbahnmarkierungen auf matt.
+
+```powershell
+java -cp 'build/osm2world/lib/jts-core-1.19.0.jar;build/osm2world/lib/gson-2.11.0.jar' tools/ClipRoadTerrain.java build/ebringen-height.glb build/ebringen-clean-raw.glb
+```
 
 - Die Android-Studio-Variante **dummyDebug** verwendet die eigene App-ID **de.gpxride.dummy** und eigene Einstellungen.
 - Das Projektverzeichnis in Android Studio öffnen. Für Gradle sind JDK 17, Gradle 8.13 und Android SDK 36 vorgesehen. Die Variante **trainerDebug** startet mit der GPX-Auswahl. **demoDebug** enthält die Beispielstrecke.

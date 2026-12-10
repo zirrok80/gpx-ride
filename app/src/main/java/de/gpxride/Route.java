@@ -199,8 +199,12 @@ final class Route {
     }
 
     double headingRadians(double meters) {
-        Location from = at(meters - 15);
-        Location to = at(meters + 15);
+        return headingRadians(meters, 15);
+    }
+
+    double headingRadians(double meters, double radius) {
+        Location from = at(meters - radius);
+        Location to = at(meters + radius);
         if (from.segment() != to.segment()) {
             Location here = at(meters);
             if (from.segment() != here.segment()) from = here;

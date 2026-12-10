@@ -31,7 +31,7 @@ if (!($devices -match "^$serial\s")) {
     # This is the interactive window used for testing.
     Start-Process -FilePath $emulator -ArgumentList @(
         '-avd', ('"{0}"' -f $Avd), '-port', $Port,
-        '-read-only', '-no-snapshot', '-no-boot-anim', '-gpu', 'swiftshader_indirect'
+        '-read-only', '-no-snapshot', '-no-boot-anim', '-gpu', 'host'
     )
 }
 

@@ -14,13 +14,15 @@ Arbeite im Git-Repo von GPX Ride, in der aktuellen Windows-Umgebung unter `D:/KI
 Die Java-Dateien liegen unter [app/src/main/java/de/gpxride](app/src/main/java/de/gpxride).
 
 - `MainActivity.java` enthält die Fahransicht, Einstellungen, Tourenbibliothek, Aktivitäten und das Fahrtergebnis. `RideColors.java` enthält die Graphit-Palette. `ResultPager.java` und `DistributionChart.java` gehören zur Ergebnisansicht.
-- `Route.java` liest GPX und berechnet Position, Steigung und Anstiege. `RouteMap.java` zeichnet die Strecke über OpenStreetMap. `RidePhysics.java` berechnet das virtuelle Tempo. `RouteWind.java` und `OpenMeteoWind.java` liefern Wind entlang der Strecke, wenn der Schalter im Fahrprofil aktiv ist.
+- `Route.java` liest GPX und berechnet Position, Steigung und Anstiege. `RouteMap.java` zeichnet die Strecke über OpenStreetMap. `RoadView.java` projiziert den GPX-Verlauf aus `RoadProfile.java` in die Fahrerperspektive. `OpenStreetMapRoads.java` lädt öffentliche Overpass-Straßendaten abschnittsweise, für Europa über Dresel Systems. `RoadJunctions.java` ordnet gemeinsame Straßenknoten dem GPX-Track zu. `RidePhysics.java` berechnet das virtuelle Tempo. `RouteWind.java` und `OpenMeteoWind.java` liefern Wind entlang der Strecke, wenn der Schalter im Fahrprofil aktiv ist.
 - `BikeBluetooth.java` verwaltet BLE-Verbindungen und steuert den Trainer per Zwift-Protokoll oder FTMS. `BikeProtocol.java` codiert Befehle und liest Messwerte und Tastendrücke. Am Zwift Ride schalten beide linken Tasten leichter und beide rechten härter.
+- Der Dummy lädt die vorbereiteten Szenen **Freiburg in 3D** und **Bergstrecke in 3D** aus `app/src/dummy/assets/`. `RoadView.PreparedScene` enthält die Exportursprünge. `app/src/dummy/java/de/gpxride/FilamentRoadScene.java` verbindet Filament mit der Fahrposition. Die Modelle und Filament werden nur für den Dummy verpackt. Die README nennt die Datenquellen und Exportparameter.
 - `RideRecording.java` zeichnet Fahrtdaten auf. `RouteLibrary.java` verwaltet GPX-Dateien und Fahrten lokal. Bei Änderungen am SQLite-Schema alte Fahrten per Migration weiter unterstützen. Leistungs- und Pulsdiagramme verwenden gespeicherte Messzeiten und die beim Fahrtstart gültigen Zonen. Alte Fahrten können nur den Durchschnittspuls enthalten.
 
 ## Stand vom 10.12.2026
 
-- Das Handy-Release **0.1.5** enthält ausgerichtete Dauer- und Prozentspalten in den Zonenlisten, grüne Schalter, automatisch speichernde Einstellungen und Steigungsfarben im Höhenprofil.
+- Das Handy-Release **0.1.6** ergänzt die Fahrerperspektive mit Lenker, Händen, GPX-Kurven und Abzweigungen aus OpenStreetMap. Die beiden vorbereiteten Filament-Modelle sind in der Dummy-Variante verfügbar.
+- Mit **0.1.5** kamen ausgerichtete Dauer- und Prozentspalten in den Zonenlisten, grüne Schalter, automatisch speichernde Einstellungen und Steigungsfarben im Höhenprofil.
 - Die GPX-Auswahl läuft über **Touren → GPX importieren** oder **GPX öffnen** auf der leeren Karte. Beim Streckenwechsel während einer Fahrt bleibt die Abfrage zum Speichern, Löschen oder Abbrechen erhalten. Vorzeitiges Beenden läuft über **Pause → ■** auf der Karte.
 - **Aktivitäten** zeigt die Fahrten der geöffneten Strecke. Die Gesamtsummen und Leistungsbestwerte aller Strecken stehen unter **Statistiken**.
 - Am echten Rad stehen noch die Prüfung der oberen Zwift-Schaltknöpfe und der Windeffekt am KICKR CORE 2 aus. Die Schaltcodes wurden per Pakettest geprüft. Windberechnung, Live-Wetterabruf und Anzeige wurden im Emulator geprüft.

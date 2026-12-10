@@ -74,6 +74,44 @@ public final class RideChecks {
             && Math.abs(rollingHills.climbTo(rollingHills.length * 5 / 6) - 18) < 0.01,
             "descents do not subtract ascent and later climbs accumulate");
 
+        RoadProfile road = new RoadProfile();
+        road.sample(rollingHills, 0);
+        require(road.rise[18] > 3 && road.rise[48] > road.rise[road.count - 1],
+            "road preview shows a rise and the descent after a crest");
+        road.sample(rollingHills, 150);
+        require(road.rise[20] < -3, "road preview follows the rider onto the descent");
+        road.sample(gap, 100);
+        require(road.offset[road.count - 1] < 12 && Arrays.stream(road.rise, 0, road.count).allMatch(rise -> rise == 0),
+            "road preview skips elevation jumps between GPX segments");
+        road.sample(flat, 20);
+        require(Arrays.stream(road.rise, 0, road.count).allMatch(rise -> rise == 0), "road preview works without elevation");
+        Route bend = route("""
+            <gpx><rte>
+            <rtept lat="0" lon="0"/><rtept lat="0" lon=".0005"/><rtept lat=".001" lon=".0005"/>
+            </rte></gpx>
+            """);
+        road.sample(bend, 5);
+        require(Math.abs(road.lateral[50] + 49.4) < 0.1 && Math.abs(road.depth[50] - 50.6) < 0.1
+            && Math.abs(road.depth[60] - road.depth[50]) < 0.1 && road.normalZ[50] > 0.99,
+            "road preview projects the true path and road width through a right-angle bend");
+
+        var junctionNode = new RoadJunctions.Node(1, 0, .0005);
+        var west = new RoadJunctions.Node(2, 0, 0);
+        var north = new RoadJunctions.Node(3, .001, .0005);
+        var east = new RoadJunctions.Node(4, 0, .001);
+        var south = new RoadJunctions.Node(5, -.001, .0005);
+        var mainRoad = new RoadJunctions.Way(List.of(west, junctionNode, east), 2.5);
+        var crossing = new RoadJunctions.Way(List.of(south, junctionNode, north), 1.65);
+        var junctions = RoadJunctions.match(bend, 0, bend.length, List.of(mainRoad, crossing));
+        require(junctions.size() == 1 && Math.abs(junctions.get(0).meters() - 55.6) < 0.1
+            && junctions.get(0).arms().size() == 2, "turning at a shared map node leaves two visible branches");
+        require(junctions.get(0).arms().stream().anyMatch(arm -> arm.points().get(1).east() > 31)
+            && junctions.get(0).arms().stream().anyMatch(arm -> arm.points().get(1).north() < -31),
+            "side roads retain their mapped directions");
+        var overpass = new RoadJunctions.Way(List.of(south, new RoadJunctions.Node(6, 0, .0005), north), 2.5);
+        require(RoadJunctions.match(bend, 0, bend.length, List.of(mainRoad, overpass)).isEmpty(),
+            "crossing ways without a shared node are not intersections");
+
         BikeProtocol.ShiftButtons buttons = new BikeProtocol.ShiftButtons();
         require(buttons.update(hex("2308fffbffff0f12180a04080010000a04080110000a04080210000a0408031000")) == -1, "lower left shifter");
         require(buttons.update(hex("2308fffbffff0f")) == 0, "held lower left shifter");
