@@ -79,6 +79,7 @@ import java.util.function.IntUnaryOperator;
 public final class MainActivity extends Activity implements BikeBluetooth.Listener {
     private static final int AMBER = 0xfff1c888;
     private static final int START_GREEN = 0xff46cd76;
+    private static final int SWITCH_GREEN = 0xff5fe188;
     private static final int START_EDGE = 0xff80eb9f;
     private static final int START_EDGE_HIGHLIGHT = 0xffe6ffec;
     private static final int START_ICON = 0xff102519;
@@ -560,7 +561,7 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
                     resolveRideBefore(() -> {
                         boolean useCurrentRide = Objects.equals(routeId, found.id()) && savedCompleteRide();
                         if (found.id() != null) rememberRoute(found.id());
-                        while (visibleSubpage != null) hideSubpage();
+                        while (visibleSubpage != null) hideSubpage(false);
                         showRoute(found, useCurrentRide ? previous.withCompletedRide(finishedRide) : previous);
                     });
                 });
@@ -826,25 +827,23 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         massInput.setBackground(shape(INSET, 11, OUTLINE));
         massInput.setOnEditorActionListener((view, action, event) -> {
             if (action != EditorInfo.IME_ACTION_DONE) return false;
-            saveMass();
+            if (saveMass()) {
+                hideKeyboard();
+                profilePage.requestFocus();
+            }
             return true;
+        });
+        massInput.setOnFocusChangeListener((view, focused) -> {
+            if (!focused) saveMass();
         });
         massControls.addView(massInput, new LinearLayout.LayoutParams(dp(100), dp(46)));
         massControls.addView(text("kg", 14, DIM, true), start(-2, -2, 8));
-        massControls.addView(new View(this), weight(1));
-        massControls.addView(button("Speichern", true, v -> saveMass()), start(dp(110), dp(46), 8));
         profile.addView(massControls, top(-1, -2, 10));
         content.addView(button("Leistungszonen", false, v -> powerZoneEditor.open()), top(-1, dp(46), 12));
         content.addView(button("Herzfrequenzbereiche", false, v -> heartRateEditor.open()), top(-1, dp(46), 8));
 
         LinearLayout weather = settingsSurface(content, 12);
-        Switch wind = new Switch(this);
-        wind.setText("Windsimulation");
-        wind.setTextSize(15);
-        wind.setTextColor(INK);
-        wind.setMinHeight(dp(48));
-        wind.setSwitchPadding(dp(8));
-        wind.setChecked(windSimulation);
+        Switch wind = settingsSwitch("Windsimulation", windSimulation);
         wind.setOnCheckedChangeListener((view, enabled) -> {
             windSimulation = enabled;
             prefs.edit().putBoolean(WIND_SIMULATION_KEY, enabled).apply();
@@ -861,13 +860,7 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         LinearLayout content = column();
         displayScroll.addView(content);
         LinearLayout display = settingsSurface(content, 0);
-        Switch ghost = new Switch(this);
-        ghost.setText("Geist anzeigen");
-        ghost.setTextSize(15);
-        ghost.setTextColor(INK);
-        ghost.setMinHeight(dp(48));
-        ghost.setSwitchPadding(dp(8));
-        ghost.setChecked(showGhost);
+        Switch ghost = settingsSwitch("Geist anzeigen", showGhost);
         display.addView(ghost, top(-1, -2, 3));
 
         RadioGroup ghostSource = new RadioGroup(this);
@@ -891,6 +884,19 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
             refreshComparison();
         });
 
+    }
+
+    private Switch settingsSwitch(String label, boolean checked) {
+        Switch toggle = new Switch(this);
+        toggle.setText(label);
+        toggle.setTextSize(15);
+        toggle.setTextColor(INK);
+        toggle.setMinHeight(dp(48));
+        toggle.setSwitchPadding(dp(8));
+        toggle.setTrackTintList(new ColorStateList(new int[][] {{android.R.attr.state_checked}, {}},
+            new int[] {SWITCH_GREEN, DIM}));
+        toggle.setChecked(checked);
+        return toggle;
     }
 
     private RadioButton ghostOption(String label) {
@@ -1071,7 +1077,6 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
             for (var zone : HeartRateZones.ZONES) limits.add(zone.name(), zone.color(), "bpm");
             ranges.addView(limits.rows);
 
-            content.addView(button("Speichern", true, v -> save()), top(-1, dp(46), 12));
             reset = button("Bereiche zurücksetzen", false, v -> {
                 saveHeartRateZones(null);
                 loadValues();
@@ -1106,12 +1111,16 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
             page.requestFocus();
         }
 
-        private void save() {
+        private boolean saveChanges() {
+            if (heartRateZones == null && maximum.length() == 0 && resting.length() == 0 && !limits.edited) {
+                return true;
+            }
             var zones = collectZones(limits.edited);
-            if (zones == null) return;
-            saveHeartRateZones(zones);
-            hideSubpage();
-            toast("Pulsbereiche gespeichert.");
+            if (zones == null) return false;
+            if (heartRateZones == null || !zones.serialize().equals(heartRateZones.serialize())) {
+                saveHeartRateZones(zones);
+            }
+            return true;
         }
 
         private HeartRateZones collectZones(boolean manual) {
@@ -1194,7 +1203,6 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
 
             LinearLayout ranges = settingsCard(content, "Bereiche · W", 12);
             ranges.addView(limits.rows);
-            content.addView(button("Speichern", true, v -> save()), top(-1, dp(46), 12));
             reset = button("Zonen zurücksetzen", false, v -> {
                 savePowerZones(null);
                 loadValues();
@@ -1265,24 +1273,26 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
             }
         }
 
-        private void save() {
+        private boolean saveChanges() {
+            if (powerZones == null && ftp.length() == 0 && count == PowerZones.DEFAULT_COUNT && !limits.edited) {
+                return true;
+            }
             PowerZones zones;
             if (limits.edited) {
                 ftp.setError(null);
                 int watts = positiveNumber(ftp);
                 if (watts == 0) {
                     ftp.setError("FTP in Watt eingeben.");
-                    return;
+                    return false;
                 }
                 int[] boundaries = limits.read();
                 zones = boundaries == null ? null : PowerZones.manual(watts, boundaries);
             } else {
                 zones = automaticZones(true);
             }
-            if (zones == null) return;
-            savePowerZones(zones);
-            hideSubpage();
-            toast("Leistungszonen gespeichert.");
+            if (zones == null) return false;
+            if (powerZones == null || !zones.serialize().equals(powerZones.serialize())) savePowerZones(zones);
+            return true;
         }
     }
 
@@ -1310,7 +1320,10 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
     private void showSubpage(LinearLayout page) {
         if (visibleSubpage == page) return;
         if (visibleSubpage != null) {
-            if (visibleSubpage == profilePage) hideProfileKeyboard();
+            if (visibleSubpage == profilePage) {
+                hideKeyboard();
+                massInput.clearFocus();
+            }
             visibleSubpage.setVisibility(View.GONE);
         }
         visibleSubpage = page;
@@ -1325,6 +1338,10 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
     }
 
     private void hideSubpage() {
+        hideSubpage(true);
+    }
+
+    private void hideSubpage(boolean confirmInvalidSettings) {
         if (visibleSubpage == null) return;
         if (visibleSubpage == resultPage) {
             if (savingResult || rideDecision != null && !rideDecision.canCancel()) return;
@@ -1340,13 +1357,23 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         }
         if (visibleSubpage == heartRateEditor.page || visibleSubpage == powerZoneEditor.page) {
             hideKeyboard();
-            showSubpage(profilePage);
+            boolean valid = visibleSubpage == heartRateEditor.page
+                ? heartRateEditor.saveChanges() : powerZoneEditor.saveChanges();
+            if (!valid && confirmInvalidSettings) confirmDiscardSettings(() -> showSubpage(profilePage));
+            else showSubpage(profilePage);
+            return;
+        }
+        if (visibleSubpage == profilePage && !saveMass() && confirmInvalidSettings) {
+            hideKeyboard();
+            confirmDiscardSettings(() -> {
+                showSavedMass();
+                returnToSettings();
+            });
             return;
         }
         if (visibleSubpage == profilePage || visibleSubpage == displayPage
             || visibleSubpage == statisticsPage || visibleSubpage == savedRidesPage) {
-            showSubpage(settingsPage);
-            refreshSettingsDevices();
+            returnToSettings();
             return;
         }
         if (Build.VERSION.SDK_INT >= 33 && subpageBack != null) {
@@ -1357,6 +1384,22 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         visibleSubpage = null;
         ridePage.setVisibility(View.VISIBLE);
         refreshStartAttention();
+    }
+
+    private void returnToSettings() {
+        showSubpage(settingsPage);
+        refreshSettingsDevices();
+    }
+
+    private void confirmDiscardSettings(Runnable discard) {
+        LinearLayout page = visibleSubpage;
+        new AlertDialog.Builder(this).setTitle("Ungültige Eingaben")
+            .setMessage("Korrigiere die markierten Felder oder verwirf deine Änderungen.")
+            .setNegativeButton("Weiter bearbeiten", null)
+            .setPositiveButton("Verwerfen", (dialog, which) -> {
+                if (visibleSubpage == page) discard.run();
+            })
+            .show();
     }
 
     @SuppressWarnings("deprecation")
@@ -1464,7 +1507,7 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         });
     }
 
-    private void saveMass() {
+    private boolean saveMass() {
         try {
             float candidate = Float.parseFloat(massInput.getText().toString().replace(',', '.'));
             if (!Float.isFinite(candidate) || candidate < 30 || candidate > 200) throw new NumberFormatException();
@@ -1474,10 +1517,10 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
                 prefs.edit().putFloat("mass", candidate).apply();
             }
             showSavedMass();
-            hideProfileKeyboard();
-            toast("Gesamtgewicht gespeichert.");
+            return true;
         } catch (NumberFormatException e) {
-            massInput.setError("30 bis 200 kg eingeben");
+            massInput.setError("30 bis 200 kg eingeben.");
+            return false;
         }
     }
 
@@ -1485,12 +1528,6 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         String saved = Float.toString((float) mass).replaceFirst("\\.0$", "").replace('.', ',');
         massInput.setText(saved);
         massInput.setError(null);
-    }
-
-    private void hideProfileKeyboard() {
-        hideKeyboard();
-        massInput.clearFocus();
-        settingsPage.requestFocus();
     }
 
     private void hideKeyboard() {

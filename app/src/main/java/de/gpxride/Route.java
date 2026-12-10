@@ -185,11 +185,16 @@ final class Route {
     }
 
     double grade(double meters) {
-        double start = Math.max(0, meters - 15);
-        double end = Math.min(length, meters + 20);
+        return gradeBetween(meters - 15, meters + 20);
+    }
+
+    double gradeBetween(double from, double to) {
+        double start = Math.max(0, from);
+        double end = Math.min(length, to);
+        if (end <= start) return 0;
         Location a = at(start);
         Location b = at(end);
-        if (a.segment() != b.segment() || end <= start) return 0;
+        if (a.segment() != b.segment()) return 0;
         return Math.max(-35, Math.min(35, 100 * (b.elevation() - a.elevation()) / (end - start)));
     }
 
