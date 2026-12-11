@@ -39,10 +39,8 @@ final class FilamentRoadScene implements RoadView.Scene, UiHelper.RendererCallba
 
     private final TextureView texture;
     private final Route route;
-    private final RoadView.Model roadModel;
     private final DoubleSupplier position, ghostPosition;
     private final Runnable onReady;
-    private final LocalRoadScene.Projection projection;
     private final Engine engine;
     private final Renderer renderer;
     private final View view;
@@ -59,12 +57,15 @@ final class FilamentRoadScene implements RoadView.Scene, UiHelper.RendererCallba
     private final Choreographer.FrameCallback frame = this::render;
     private SwapChain swapChain;
     private Surface window;
-    private FilamentAsset model, ghost;
+    private FilamentAsset model, pendingAsset, ghost;
+    private RoadView.Model roadModel, pendingModel, renderedModel;
+    private LocalRoadScene.Projection projection;
+    private double aspectRatio;
     private int[] ghostEntities;
     private int ghostTransform;
     private final float[] ghostMatrix = new float[16];
     private boolean ghostVisible, ghostUnavailable;
-    private boolean active, loaded, ready, closed;
+    private boolean active, ready, closed;
     private long lastFrameAt, stalledAt;
     private int framesOnSurface;
     private double renderedMeters = Double.NaN, renderedGhostMeters = Double.NaN;
@@ -82,24 +83,27 @@ final class FilamentRoadScene implements RoadView.Scene, UiHelper.RendererCallba
         FilamentRoadScene result = null;
         try {
             Gltfio.init();
-            result = new FilamentRoadScene(context, route, roadModel, position, ghostPosition, onReady);
-            result.load(context);
+            result = new FilamentRoadScene(context, route, position, ghostPosition, onReady);
+            if (!result.replaceModel(roadModel)) {
+                result.close();
+                return null;
+            }
+            result.surface.setRenderCallback(result);
+            result.surface.attachTo(result.texture);
             return result;
-        } catch (IOException | RuntimeException | LinkageError error) {
+        } catch (RuntimeException | LinkageError error) {
             Log.w("GPXRide", "Could not open road scene", error);
             if (result != null) result.close();
             return null;
         }
     }
 
-    private FilamentRoadScene(Context context, Route route, RoadView.Model roadModel,
+    private FilamentRoadScene(Context context, Route route,
             DoubleSupplier position, DoubleSupplier ghostPosition, Runnable onReady) {
         this.route = route;
-        this.roadModel = roadModel;
         this.position = position;
         this.ghostPosition = ghostPosition;
         this.onReady = onReady;
-        projection = new LocalRoadScene.Projection(roadModel.originLat(), roadModel.originLon());
         texture = new TextureView(context);
         texture.setAlpha(0);
         texture.setImportantForAccessibility(android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO);
@@ -134,14 +138,51 @@ final class FilamentRoadScene implements RoadView.Scene, UiHelper.RendererCallba
         resources = new ResourceLoader(engine);
     }
 
-    private void load(Context context) throws IOException {
-        model = assets.createAsset(modelData(context));
-        if (model == null || !resources.asyncBeginLoad(model)) throw new IOException("Invalid road model.");
-        surface.setRenderCallback(this);
-        surface.attachTo(texture);
+    @Override public boolean replaceModel(RoadView.Model replacement) {
+        if (replacement == pendingModel) return true;
+        cancelPendingModel();
+        if (replacement == roadModel) return true;
+        try {
+            pendingAsset = assets.createAsset(modelData(texture.getContext(), replacement));
+            if (pendingAsset == null || !resources.asyncBeginLoad(pendingAsset)) throw new IOException("Invalid road model.");
+            pendingModel = replacement;
+            return true;
+        } catch (IOException | RuntimeException | LinkageError error) {
+            Log.w("GPXRide", "Could not load road model", error);
+            cancelPendingModel();
+            return false;
+        }
     }
 
-    private ByteBuffer modelData(Context context) throws IOException {
+    private void cancelPendingModel() {
+        if (pendingAsset == null) return;
+        resources.asyncCancelLoad();
+        assets.destroyAsset(pendingAsset);
+        pendingAsset = null;
+        pendingModel = null;
+    }
+
+    private void updateModel() {
+        if (pendingAsset == null) return;
+        resources.asyncUpdateLoad();
+        if (resources.asyncGetLoadProgress() < 1) return;
+
+        // Keep the current entities and surface until the replacement is ready to render.
+        if (model != null) {
+            scene.removeEntities(model.getEntities());
+            assets.destroyAsset(model);
+        }
+        model = pendingAsset;
+        roadModel = pendingModel;
+        pendingAsset = null;
+        pendingModel = null;
+        scene.addEntities(model.getEntities());
+        model.releaseSourceData();
+        projection = new LocalRoadScene.Projection(roadModel.originLat(), roadModel.originLon());
+        updateCameraProjection();
+    }
+
+    private static ByteBuffer modelData(Context context, RoadView.Model roadModel) throws IOException {
         if (roadModel.file() != null) {
             try (var channel = FileChannel.open(roadModel.file().toPath(), StandardOpenOption.READ)) {
                 return channel.map(FileChannel.MapMode.READ_ONLY, 0, channel.size());
@@ -154,6 +195,7 @@ final class FilamentRoadScene implements RoadView.Scene, UiHelper.RendererCallba
 
     @Override public TextureView view() { return texture; }
     @Override public boolean ready() { return ready; }
+    @Override public boolean covers(double meters) { return renderedModel != null && renderedModel.covers(meters); }
 
     @Override public void active(boolean visible) {
         if (active == visible) return;
@@ -168,20 +210,16 @@ final class FilamentRoadScene implements RoadView.Scene, UiHelper.RendererCallba
     private void render(long frameTime) {
         if (!active) return;
         scheduler.postFrameCallback(frame);
-        if (!loaded) {
-            resources.asyncUpdateLoad();
-            if (resources.asyncGetLoadProgress() < 1) return;
-            scene.addEntities(model.getEntities());
-            model.releaseSourceData();
-            loaded = true;
-        }
+        updateModel();
+        if (model == null) return;
         if (swapChain == null || window == null || !window.isValid() || !surface.isReadyToRender()) {
             hideUntilFrame();
             return;
         }
         double meters = position.getAsDouble();
         double ghostMeters = ghostPosition.getAsDouble();
-        if (ready && meters == renderedMeters && Double.compare(ghostMeters, renderedGhostMeters) == 0
+        boolean modelChanged = roadModel != renderedModel;
+        if (ready && !modelChanged && meters == renderedMeters && Double.compare(ghostMeters, renderedGhostMeters) == 0
                 && frameTime - lastFrameAt < IDLE_REFRESH_NS) return;
         updateCamera(meters);
         updateGhost(meters, ghostMeters);
@@ -194,13 +232,14 @@ final class FilamentRoadScene implements RoadView.Scene, UiHelper.RendererCallba
         renderer.endFrame();
         lastFrameAt = frameTime;
         stalledAt = 0;
+        renderedModel = roadModel;
         renderedMeters = meters;
         renderedGhostMeters = ghostMeters;
         if (!ready && ++framesOnSurface >= 2) {
             ready = true;
             texture.setAlpha(1);
             onReady.run();
-        }
+        } else if (ready && modelChanged) onReady.run();
     }
 
     private void updateCamera(double meters) {
@@ -320,8 +359,15 @@ final class FilamentRoadScene implements RoadView.Scene, UiHelper.RendererCallba
     @Override public void onResized(int width, int height) {
         if (width <= 0 || height <= 0) return;
         view.setViewport(new Viewport(0, 0, width, height));
-        camera.setProjection(64, (double) width / height, 0.12, roadModel.viewDistance(), Camera.Fov.VERTICAL);
+        aspectRatio = (double) width / height;
+        updateCameraProjection();
         hideUntilFrame();
+    }
+
+    private void updateCameraProjection() {
+        if (roadModel != null && aspectRatio > 0) {
+            camera.setProjection(64, aspectRatio, 0.12, roadModel.viewDistance(), Camera.Fov.VERTICAL);
+        }
     }
 
     private void hideUntilFrame() {
@@ -338,7 +384,7 @@ final class FilamentRoadScene implements RoadView.Scene, UiHelper.RendererCallba
         closed = true;
         active(false);
         surface.detach();
-        resources.asyncCancelLoad();
+        cancelPendingModel();
         if (ghost != null) {
             if (ghostVisible) scene.removeEntities(ghostEntities);
             assets.destroyAsset(ghost);

@@ -31,6 +31,8 @@ final class RoadView extends FrameLayout {
         View view();
         void active(boolean visible);
         boolean ready();
+        boolean covers(double meters);
+        boolean replaceModel(Model replacement);
         void close();
     }
 
@@ -39,6 +41,8 @@ final class RoadView extends FrameLayout {
     record Model(String asset, File file, double originLat, double originLon,
             double start, double end, double[] track, double viewDistance) {
         static final int TRACK_STRIDE = 4;
+
+        boolean covers(double meters) { return meters >= start && meters <= end; }
 
         TrackPoint pointAt(double meters) {
             if (track == null) return null;
@@ -71,7 +75,6 @@ final class RoadView extends FrameLayout {
     private long ghostUpdatedAt;
     private PreparedScene preparedScene;
     private Model model;
-    private boolean available;
     private Scene scene;
 
     RoadView(Context context, LocalRoadScene.Detail detail, Runnable onReady) {
@@ -87,38 +90,40 @@ final class RoadView extends FrameLayout {
         generated.route(generate ? selected : null);
         route = selected;
         preparedScene = prepared;
-        available = prepared != null && FilamentRoadScene.available(getContext(), prepared);
-        model = available ? new Model(prepared.asset("model.glb"), null, prepared.originLat,
+        model = prepared != null && FilamentRoadScene.available(getContext(), prepared)
+            ? new Model(prepared.asset("model.glb"), null, prepared.originLat,
             prepared.originLon, 0, selected.length, null, LocalRoadScene.Detail.STANDARD.viewDistance) : null;
         comparison(Double.NaN);
         progress(0, false);
     }
 
     private void generatedModel(Model replacement) {
-        closeScene();
         model = replacement;
-        available = replacement != null;
-        onReady.run();
+        if (replacement == null) closeScene();
+        refreshScene();
     }
 
     boolean show(boolean visible) {
-        if (!visible || !available) {
+        if (!visible) {
             setVisibility(GONE);
             return false;
         }
-        if (scene == null) {
+        if (model != null && scene == null) {
             scene = FilamentRoadScene.create(getContext(), route, model,
-                () -> positionAt(SystemClock.uptimeMillis()), () -> ghostAt(SystemClock.uptimeMillis()), () -> {
-                    invalidate();
-                    onReady.run();
-                });
+                () -> positionAt(SystemClock.uptimeMillis()), () -> ghostAt(SystemClock.uptimeMillis()), this::refreshScene);
             if (scene == null) {
-                available = false;
-                setVisibility(GONE);
+                model = null;
                 return false;
             }
             addView(scene.view(), new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+        } else if (model != null && !scene.replaceModel(model)) {
+            model = null;
         }
+        if (model == null && !ready()) {
+            closeScene();
+            return true;
+        }
+        setAlpha(ready() ? 1 : 0);
         setVisibility(VISIBLE);
         scene.active(isShown() && getWindowVisibility() == VISIBLE);
         return true;
@@ -126,8 +131,8 @@ final class RoadView extends FrameLayout {
 
     boolean preparedRoute() { return preparedScene != null; }
     void detail(LocalRoadScene.Detail detail) { generated.detail(detail); }
-    boolean available() { return available; }
-    boolean ready() { return scene != null && scene.ready(); }
+    boolean available() { return model != null || ready(); }
+    boolean ready() { return scene != null && scene.ready() && scene.covers(distance); }
 
     void close() {
         closeScene();
@@ -148,17 +153,24 @@ final class RoadView extends FrameLayout {
         if (scene != null) scene.active(visible);
     }
 
+    private void refreshScene() {
+        invalidate();
+        onReady.run();
+    }
+
     void progress(double meters, boolean active) {
         if (!active && !running && meters == distance) {
             generated.progress(meters);
             return;
         }
+        boolean wasReady = ready();
         long now = SystemClock.uptimeMillis();
         previousDistance = active && meters >= distance ? positionAt(now) : meters;
         distance = meters;
         updatedAt = now;
         running = active;
         generated.progress(meters);
+        if (wasReady != ready()) refreshScene();
     }
 
     void comparison(double meters) {

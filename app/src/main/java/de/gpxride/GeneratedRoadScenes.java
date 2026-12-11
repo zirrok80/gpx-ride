@@ -72,7 +72,7 @@ final class GeneratedRoadScenes {
         int last = Math.max(0, (int) Math.ceil(route.length / SECTION_METERS) - 1);
         int current = Math.min(last, (int) (meters / SECTION_METERS));
         RoadView.Model candidate = models.get(current);
-        if (candidate == null && selected != null && meters >= selected.start() && meters <= selected.end()) {
+        if (candidate == null && selected != null && selected.covers(meters)) {
             candidate = selected;
         }
         if (candidate != selected) {

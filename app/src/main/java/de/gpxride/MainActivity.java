@@ -1947,7 +1947,7 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         terrainCredit.setVisibility(showingModel && !road.preparedRoute() ? View.VISIBLE : View.GONE);
         map.setVisibility(showingModel ? View.GONE : View.VISIBLE);
         mapControls.setVisibility(route != null && !showingModel ? View.VISIBLE : View.GONE);
-        viewMode.setVisibility(road.available() ? View.VISIBLE : View.GONE);
+        viewMode.setVisibility(road.available() || roadMode ? View.VISIBLE : View.GONE);
         viewMode.setText(showingModel ? "Karte" : roadMode ? "3D …" : "3D");
         viewMode.setContentDescription(roadMode ? "Streckenkarte anzeigen" : "3D-Ansicht anzeigen");
     }
