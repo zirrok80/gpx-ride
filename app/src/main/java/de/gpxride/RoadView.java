@@ -61,6 +61,7 @@ final class RoadView extends FrameLayout {
     }
 
     private static final long UPDATE_INTERVAL_MS = 200;
+    private static final double PREPARED_VIEW_DISTANCE = 340;
 
     private final RoadCockpit cockpit = new RoadCockpit();
     private final Runnable onReady;
@@ -77,10 +78,10 @@ final class RoadView extends FrameLayout {
     private Model model;
     private Scene scene;
 
-    RoadView(Context context, LocalRoadScene.Detail detail, Runnable onReady) {
+    RoadView(Context context, Runnable onReady) {
         super(context);
         this.onReady = onReady;
-        generated = new GeneratedRoadScenes(context, detail, this::generatedModel);
+        generated = new GeneratedRoadScenes(context, this::generatedModel);
         setVisibility(GONE);
         setContentDescription("3D-Ansicht aus der Fahrerperspektive");
     }
@@ -92,7 +93,7 @@ final class RoadView extends FrameLayout {
         preparedScene = prepared;
         model = prepared != null && FilamentRoadScene.available(getContext(), prepared)
             ? new Model(prepared.asset("model.glb"), null, prepared.originLat,
-            prepared.originLon, 0, selected.length, null, LocalRoadScene.Detail.STANDARD.viewDistance) : null;
+            prepared.originLon, 0, selected.length, null, PREPARED_VIEW_DISTANCE) : null;
         comparison(Double.NaN);
         progress(0, false);
     }
@@ -130,7 +131,6 @@ final class RoadView extends FrameLayout {
     }
 
     boolean preparedRoute() { return preparedScene != null; }
-    void detail(LocalRoadScene.Detail detail) { generated.detail(detail); }
     boolean available() { return model != null || ready(); }
     boolean ready() { return scene != null && scene.ready() && scene.covers(distance); }
 

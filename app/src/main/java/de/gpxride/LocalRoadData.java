@@ -26,9 +26,7 @@ import java.util.Map;
 final class LocalRoadData {
     private static final String OVERPASS = "https://ovp.dresel.systems/api/interpreter?data=";
     private static final String TERRAIN = "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/";
-    private static final int ZOOM = 14;
     private static final int TILE_SIZE = 256;
-    private static final int WORLD_SIZE = (1 << ZOOM) * TILE_SIZE;
     private static final long CACHE_LIMIT = 512L * 1024 * 1024;
 
     record Point(double lat, double lon) {}
@@ -38,9 +36,14 @@ final class LocalRoadData {
     record Element(List<Point> points, List<Long> nodes, JSONObject tags) {}
 
     private final File cache;
+    private final int zoom, worldSize;
     private final Map<Long, int[]> elevation = new HashMap<>();
 
-    LocalRoadData(File cache) { this.cache = cache; }
+    LocalRoadData(File cache, int zoom) {
+        this.cache = cache;
+        this.zoom = zoom;
+        worldSize = (1 << zoom) * TILE_SIZE;
+    }
 
     List<Element> map(Bounds bounds) throws Exception {
         // Quantize the extract so nearby and overlapping ride sections can reuse the same data.
@@ -90,15 +93,15 @@ final class LocalRoadData {
 
     void loadElevation(Bounds bounds) throws IOException {
         int left = (int) Math.floor(pixelX(bounds.west) - 0.5);
-        int right = (int) Math.ceil(pixelX(bounds.east) - 0.5);
+        int right = (int) Math.floor(pixelX(bounds.east) - 0.5) + 1;
         int top = (int) Math.floor(pixelY(bounds.north) - 0.5);
-        int bottom = (int) Math.ceil(pixelY(bounds.south) - 0.5);
+        int bottom = (int) Math.floor(pixelY(bounds.south) - 0.5) + 1;
         for (int x = left / TILE_SIZE; x <= right / TILE_SIZE; x++) {
             for (int y = top / TILE_SIZE; y <= bottom / TILE_SIZE; y++) {
-                File file = new File(cache, "height-" + ZOOM + "-" + x + "-" + y + ".png");
+                File file = new File(cache, "height-" + zoom + "-" + x + "-" + y + ".png");
                 byte[] bytes = read(file, 512 * 1024);
                 boolean downloaded = bytes == null;
-                if (downloaded) bytes = download(TERRAIN + ZOOM + "/" + x + "/" + y + ".png", 512 * 1024);
+                if (downloaded) bytes = download(TERRAIN + zoom + "/" + x + "/" + y + ".png", 512 * 1024);
                 var bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
                 if (bitmap == null) throw new IOException("Invalid elevation tile.");
                 try {
@@ -131,8 +134,8 @@ final class LocalRoadData {
     }
 
     static double mercator(double lat) { return Math.log(Math.tan(Math.PI / 4 + Math.toRadians(lat) / 2)) / (2 * Math.PI); }
-    private static double pixelX(double lon) { return WORLD_SIZE * (0.5 + lon / 360); }
-    private static double pixelY(double lat) { return WORLD_SIZE * (0.5 - mercator(lat)); }
+    private double pixelX(double lon) { return worldSize * (0.5 + lon / 360); }
+    private double pixelY(double lat) { return worldSize * (0.5 - mercator(lat)); }
     private static long tileKey(int x, int y) { return ((long) x << 32) | y; }
 
     static void interrupted() throws InterruptedIOException {

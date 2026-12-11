@@ -30,16 +30,14 @@ final class GeneratedRoadScenes {
     private final Set<Integer> unavailable = new HashSet<>();
     private final Map<Integer, Long> retryAt = new HashMap<>();
     private Route route;
-    private LocalRoadScene.Detail detail;
     private Future<?> pending;
     private int generation;
     private RoadView.Model selected;
     private double distance;
     private final Runnable retry = () -> progress(distance);
 
-    GeneratedRoadScenes(Context context, LocalRoadScene.Detail detail, Consumer<RoadView.Model> onChange) {
+    GeneratedRoadScenes(Context context, Consumer<RoadView.Model> onChange) {
         cache = new File(context.getCacheDir(), "road-scenes");
-        this.detail = detail;
         this.onChange = onChange;
     }
 
@@ -55,15 +53,6 @@ final class GeneratedRoadScenes {
         retryAt.clear();
         selected = null;
         route = next;
-    }
-
-    void detail(LocalRoadScene.Detail next) {
-        if (detail == next) return;
-        detail = next;
-        RoadView.Model fallback = selected;
-        route(route);
-        selected = fallback;
-        progress(distance);
     }
 
     void progress(double meters) {
@@ -100,11 +89,10 @@ final class GeneratedRoadScenes {
         double start = Math.max(0, index * SECTION_METERS - OVERLAP_METERS);
         double end = Math.min(route.length, (index + 1) * SECTION_METERS + OVERLAP_METERS);
         Route requestedRoute = route;
-        LocalRoadScene.Detail requestedDetail = detail;
         int requestedGeneration = generation;
         pending = worker.submit(() -> {
             try {
-                RoadView.Model result = LocalRoadScene.generate(cache, requestedRoute, start, end, requestedDetail);
+                RoadView.Model result = LocalRoadScene.generate(cache, requestedRoute, start, end);
                 ui.post(() -> complete(requestedGeneration, index, result, false));
             } catch (LocalRoadScene.UnmappedSection e) {
                 ui.post(() -> complete(requestedGeneration, index, null, false));

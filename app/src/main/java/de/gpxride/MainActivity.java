@@ -95,7 +95,6 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
     private static final String HEART_RATE_ZONES_KEY = "heartRateZones";
     private static final String POWER_ZONES_KEY = "powerZones";
     private static final String FASTEST_GHOST_KEY = "fastestGhost";
-    private static final String DETAILED_SCENERY_KEY = "detailedScenery";
     private static final String LAST_RIDE = "Letzte Fahrt";
     private static final String FASTEST_RIDE = "Schnellste Fahrt";
     private static final int RECORD_GREEN = 0xff79de8b;
@@ -288,7 +287,7 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         surface.setClipToOutline(true);
         map = new RouteMap(this);
         surface.addView(map, new FrameLayout.LayoutParams(-1, -1));
-        road = new RoadView(this, sceneryDetail(), () -> {
+        road = new RoadView(this, () -> {
             refreshRideView();
             refreshWindBadge();
         });
@@ -930,26 +929,6 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
             prefs.edit().putBoolean("showGhost", enabled).apply();
             refreshComparison();
         });
-
-        LinearLayout scenery = settingsCard(content, "3D-Detailgrad", 12);
-        RadioGroup quality = new RadioGroup(this);
-        quality.setOrientation(LinearLayout.HORIZONTAL);
-        RadioButton standard = settingsOption("Standard");
-        RadioButton detailed = settingsOption("Detailreich");
-        quality.addView(standard, new RadioGroup.LayoutParams(0, -2, 1));
-        quality.addView(detailed, new RadioGroup.LayoutParams(0, -2, 1));
-        quality.check(sceneryDetail() == LocalRoadScene.Detail.DETAILED ? detailed.getId() : standard.getId());
-        quality.setOnCheckedChangeListener((group, checked) -> {
-            boolean enabled = checked == detailed.getId();
-            prefs.edit().putBoolean(DETAILED_SCENERY_KEY, enabled).apply();
-            road.detail(sceneryDetail());
-        });
-        scenery.addView(quality, top(-1, -2, 3));
-        scenery.addView(text("Detailreich zeigt feineres Gelände, mehr Bäume und eine größere Sichtweite.", 13, DIM, false));
-    }
-
-    private LocalRoadScene.Detail sceneryDetail() {
-        return prefs.getBoolean(DETAILED_SCENERY_KEY, false) ? LocalRoadScene.Detail.DETAILED : LocalRoadScene.Detail.STANDARD;
     }
 
     private Switch settingsSwitch(String label, boolean checked) {
