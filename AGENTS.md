@@ -22,6 +22,7 @@ Die Java-Dateien liegen unter [app/src/main/java/de/gpxride](app/src/main/java/d
 
 ## Stand vom 11.12.2026
 
+- Das Handy-Release **0.1.9** zeigt texturierte Fahrbahnen, abwechslungsreichere Vegetation und bei verfügbaren Höhenkacheln Fernterrain bis knapp fünf Kilometer. Der bisherige Detailgrad **Detailreich** gilt für alle importierten Strecken.
 - Das Handy-Release **0.1.8** zeigt die Live-Leistung als gleitenden Drei-Sekunden-Mittelwert und hält die 3D-Ansicht beim Abschnittswechsel sichtbar. Über das Kartensymbol kehrst du zur Karte zurück.
 - Das Handy-Release **0.1.7** bringt die überarbeiteten Leistungs- und Pulsdiagramme mit Apache ECharts und die 3D-Streckenerzeugung auf dem Gerät für importierte GPX-Dateien.
 - Das Handy-Release **0.1.6** ergänzt die Fahrerperspektive mit Lenker, Händen, GPX-Kurven und Abzweigungen aus OpenStreetMap. Die beiden vorbereiteten Filament-Modelle sind in der Dummy-Variante verfügbar.
