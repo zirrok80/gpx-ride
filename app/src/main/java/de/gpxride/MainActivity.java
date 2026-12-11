@@ -129,6 +129,7 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
     private PowerZoneBar powerZoneBar;
     private View mapReadout, mapControls, mapCredits, mapEmpty;
     private Button viewMode;
+    private Drawable mapIcon;
     private View windBadge, windArrow;
     private TextView windText, windCredit, terrainCredit;
     private TextView title, summary, positionLabel, routeMetrics, notice, profileInfo, climbInfo;
@@ -314,7 +315,9 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
             refreshRideView();
             refreshWindBadge();
         });
-        viewControls.addView(viewMode, top(dp(66), dp(44), 0));
+        mapIcon = foldedMapIcon();
+        viewMode.setForegroundGravity(Gravity.CENTER);
+        viewControls.addView(viewMode, top(dp(44), dp(44), 0));
         LinearLayout mapButtons = column();
         mapControls = mapButtons;
         mapButtons.addView(mapButton("+", "Karte vergrößern", v -> map.zoomBy(1)), top(dp(44), dp(44), 0));
@@ -1948,8 +1951,11 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         map.setVisibility(showingModel ? View.GONE : View.VISIBLE);
         mapControls.setVisibility(route != null && !showingModel ? View.VISIBLE : View.GONE);
         viewMode.setVisibility(road.available() || roadMode ? View.VISIBLE : View.GONE);
-        viewMode.setText(showingModel ? "Karte" : roadMode ? "3D …" : "3D");
-        viewMode.setContentDescription(roadMode ? "Streckenkarte anzeigen" : "3D-Ansicht anzeigen");
+        viewMode.setText(showingModel ? "" : roadMode ? "3D …" : "3D");
+        viewMode.setForeground(showingModel ? mapIcon : null);
+        String action = roadMode ? "Streckenkarte anzeigen" : "3D-Ansicht anzeigen";
+        viewMode.setContentDescription(action);
+        viewMode.setTooltipText(action);
     }
 
     private void refreshStartAttention() {
@@ -2707,6 +2713,31 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         Paint paint = icon.getPaint();
         paint.setStyle(Paint.Style.STROKE);
         paint.setStrokeWidth(2.4f);
+        paint.setStrokeCap(Paint.Cap.ROUND);
+        paint.setStrokeJoin(Paint.Join.ROUND);
+        return icon;
+    }
+
+    private Drawable foldedMapIcon() {
+        Path map = new Path();
+        map.moveTo(3, 6);
+        map.lineTo(9, 3.5f);
+        map.lineTo(15, 6);
+        map.lineTo(21, 3.5f);
+        map.lineTo(21, 18);
+        map.lineTo(15, 20.5f);
+        map.lineTo(9, 18);
+        map.lineTo(3, 20.5f);
+        map.close();
+        map.moveTo(9, 3.5f);
+        map.lineTo(9, 18);
+        map.moveTo(15, 6);
+        map.lineTo(15, 20.5f);
+
+        ShapeDrawable icon = centeredIcon(map, 24);
+        Paint paint = icon.getPaint();
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setStrokeWidth(1.9f);
         paint.setStrokeCap(Paint.Cap.ROUND);
         paint.setStrokeJoin(Paint.Join.ROUND);
         return icon;
