@@ -95,6 +95,7 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
     private static final String HEART_RATE_ZONES_KEY = "heartRateZones";
     private static final String POWER_ZONES_KEY = "powerZones";
     private static final String FASTEST_GHOST_KEY = "fastestGhost";
+    private static final String DETAILED_SCENERY_KEY = "detailedScenery";
     private static final String LAST_RIDE = "Letzte Fahrt";
     private static final String FASTEST_RIDE = "Schnellste Fahrt";
     private static final int RECORD_GREEN = 0xff79de8b;
@@ -102,10 +103,6 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final ExecutorService fileReader = Executors.newSingleThreadExecutor();
     private final ExecutorService weatherReader = Executors.newSingleThreadExecutor();
-    private final ExecutorService roadReader = Executors.newSingleThreadExecutor();
-    private Future<?> roadRequest;
-    private int roadWindow = -1;
-    private long roadRetryAt;
     private final RidePhysics physics = new RidePhysics();
     private RideRecording rideRecording = new RideRecording();
     private final Map<DeviceKind, DeviceRow> settingsDevices = new EnumMap<>(DeviceKind.class);
@@ -128,10 +125,10 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
     private RoadView road;
     private ElevationView elevation;
     private PowerZoneBar powerZoneBar;
-    private View mapReadout, mapControls, mapCredits, osmCredit, mapEmpty;
+    private View mapReadout, mapControls, mapCredits, mapEmpty;
     private Button viewMode;
     private View windBadge, windArrow;
-    private TextView windText, windCredit;
+    private TextView windText, windCredit, terrainCredit;
     private TextView title, summary, positionLabel, routeMetrics, notice, profileInfo, climbInfo;
     private TextView resultSubtitle;
     private Button settingsButton, settingsDemo, settingsHistory;
@@ -288,7 +285,10 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         surface.setClipToOutline(true);
         map = new RouteMap(this);
         surface.addView(map, new FrameLayout.LayoutParams(-1, -1));
-        road = new RoadView(this);
+        road = new RoadView(this, sceneryDetail(), () -> {
+            refreshRideView();
+            refreshWindBadge();
+        });
         surface.addView(road, new FrameLayout.LayoutParams(-1, -1));
 
         LinearLayout readout = column();
@@ -307,7 +307,7 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
 
         LinearLayout viewControls = column();
         viewControls.setGravity(Gravity.END);
-        viewMode = button("Straße", false, v -> {
+        viewMode = button("3D", false, v -> {
             roadMode = !roadMode;
             refreshRideView();
             refreshWindBadge();
@@ -330,7 +330,10 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         mapCredits = credits;
         windCredit = mapCredit("Open-Meteo", "https://open-meteo.com/en/license");
         credits.addView(windCredit);
-        osmCredit = mapCredit("© OpenStreetMap-Mitwirkende", "https://www.openstreetmap.org/copyright");
+        terrainCredit = mapCredit("Höhendaten", "https://github.com/tilezen/joerd/blob/master/docs/attribution.md");
+        terrainCredit.setVisibility(View.GONE);
+        credits.addView(terrainCredit, start(-2, -2, 4));
+        View osmCredit = mapCredit("© OpenStreetMap-Mitwirkende", "https://www.openstreetmap.org/copyright");
         credits.addView(osmCredit, start(-2, -2, 4));
         FrameLayout.LayoutParams creditSize = new FrameLayout.LayoutParams(-2, -2, Gravity.END | Gravity.BOTTOM);
         creditSize.setMargins(0, 0, dp(5), dp(5));
@@ -666,6 +669,7 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         route = value;
         routeId = selected.id();
         demoRoute = routeId == null || preparedScene != null;
+        roadMode = false;
         resetRide();
         previousRides = previous;
         title.setText(value.name);
@@ -673,11 +677,7 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         summary.setText(format("%.1f km", value.length / 1000) + heights);
         feedback = value.hasElevation ? "" : "Keine Höhenwerte · Fahrt mit flachem Profil";
         map.route(value);
-        road.route(value, preparedScene);
-        if (preparedScene != null) roadMode = true;
-        cancelRoadRequest();
-        roadWindow = -1;
-        roadRetryAt = 0;
+        road.route(value, preparedScene, !demoRoute);
         elevation.route(value);
         importing = false;
         resetWind();
@@ -907,8 +907,8 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
 
         RadioGroup ghostSource = new RadioGroup(this);
         ghostSource.setOrientation(LinearLayout.HORIZONTAL);
-        RadioButton last = ghostOption(LAST_RIDE);
-        RadioButton fastest = ghostOption(FASTEST_RIDE);
+        RadioButton last = settingsOption(LAST_RIDE);
+        RadioButton fastest = settingsOption(FASTEST_RIDE);
         ghostSource.addView(last, new RadioGroup.LayoutParams(0, -2, 1));
         ghostSource.addView(fastest, new RadioGroup.LayoutParams(0, -2, 1));
         ghostSource.check(fastestGhost ? fastest.getId() : last.getId());
@@ -926,6 +926,25 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
             refreshComparison();
         });
 
+        LinearLayout scenery = settingsCard(content, "3D-Detailgrad", 12);
+        RadioGroup quality = new RadioGroup(this);
+        quality.setOrientation(LinearLayout.HORIZONTAL);
+        RadioButton standard = settingsOption("Standard");
+        RadioButton detailed = settingsOption("Detailreich");
+        quality.addView(standard, new RadioGroup.LayoutParams(0, -2, 1));
+        quality.addView(detailed, new RadioGroup.LayoutParams(0, -2, 1));
+        quality.check(sceneryDetail() == LocalRoadScene.Detail.DETAILED ? detailed.getId() : standard.getId());
+        quality.setOnCheckedChangeListener((group, checked) -> {
+            boolean enabled = checked == detailed.getId();
+            prefs.edit().putBoolean(DETAILED_SCENERY_KEY, enabled).apply();
+            road.detail(sceneryDetail());
+        });
+        scenery.addView(quality, top(-1, -2, 3));
+        scenery.addView(text("Detailreich zeigt feineres Gelände, mehr Bäume und eine größere Sichtweite.", 13, DIM, false));
+    }
+
+    private LocalRoadScene.Detail sceneryDetail() {
+        return prefs.getBoolean(DETAILED_SCENERY_KEY, false) ? LocalRoadScene.Detail.DETAILED : LocalRoadScene.Detail.STANDARD;
     }
 
     private Switch settingsSwitch(String label, boolean checked) {
@@ -941,7 +960,7 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         return toggle;
     }
 
-    private RadioButton ghostOption(String label) {
+    private RadioButton settingsOption(String label) {
         RadioButton option = new RadioButton(this);
         option.setId(View.generateViewId());
         option.setText(label);
@@ -1916,50 +1935,14 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
     }
 
     private void refreshRideView() {
-        boolean street = roadMode && route != null;
-        map.setVisibility(street ? View.GONE : View.VISIBLE);
-        road.show(street);
-        mapControls.setVisibility(route != null && !street ? View.VISIBLE : View.GONE);
-        osmCredit.setVisibility(street && roadWindow < 0 && !road.hasScene() ? View.GONE : View.VISIBLE);
-        viewMode.setVisibility(route == null ? View.GONE : View.VISIBLE);
-        viewMode.setText(street ? "Karte" : road.preparedRoute() ? "3D" : "Straße");
-        viewMode.setContentDescription(street ? "Streckenkarte anzeigen" : "Straßenansicht anzeigen");
-        if (street) requestRoadJunctions();
-    }
-
-    private void cancelRoadRequest() {
-        if (roadRequest != null) {
-            roadRequest.cancel(true);
-            roadRequest = null;
-        }
-    }
-
-    private void requestRoadJunctions() {
-        if (!roadMode || route == null || importing || road.hasScene() || roadRequest != null || !road.isShown()
-                || SystemClock.elapsedRealtime() < roadRetryAt) return;
-        int window = OpenStreetMapRoads.windowAt(distance);
-        if (window == roadWindow) return;
-        Route selected = route;
-        roadRequest = roadReader.submit(() -> {
-            List<RoadJunctions.Junction> junctions;
-            try {
-                junctions = OpenStreetMapRoads.fetch(selected, window);
-            } catch (IOException | JSONException e) {
-                junctions = null;
-            }
-            List<RoadJunctions.Junction> result = junctions;
-            ui.post(() -> {
-                if (selected != route || isDestroyed()) return;
-                roadRequest = null;
-                if (result == null) {
-                    roadRetryAt = SystemClock.elapsedRealtime() + 60_000;
-                    return;
-                }
-                roadWindow = window;
-                road.junctions(result);
-                osmCredit.setVisibility(View.VISIBLE);
-            });
-        });
+        roadMode = road.show(roadMode);
+        boolean showingModel = roadMode && road.ready();
+        terrainCredit.setVisibility(showingModel && !road.preparedRoute() ? View.VISIBLE : View.GONE);
+        map.setVisibility(showingModel ? View.GONE : View.VISIBLE);
+        mapControls.setVisibility(route != null && !showingModel ? View.VISIBLE : View.GONE);
+        viewMode.setVisibility(road.available() ? View.VISIBLE : View.GONE);
+        viewMode.setText(showingModel ? "Karte" : roadMode ? "3D …" : "3D");
+        viewMode.setContentDescription(roadMode ? "Streckenkarte anzeigen" : "3D-Ansicht anzeigen");
     }
 
     private void refreshStartAttention() {
@@ -2039,7 +2022,7 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
             int kmh = (int) Math.round(wind.kmh());
             double direction = wind.towardDegrees();
             windArrow.setVisibility(kmh > 0 ? View.VISIBLE : View.GONE);
-            double heading = roadMode ? route.headingRadians(distance) : 0;
+            double heading = roadMode && road.ready() ? route.headingRadians(distance) : 0;
             windArrow.setRotation((float) (direction - (Double.isFinite(heading) ? Math.toDegrees(heading) : 0)));
             label = format("%d km/h", kmh);
             spoken = kmh == 0 ? "Windstill" : format("Wind %d Kilometer pro Stunde nach %s",
@@ -2092,7 +2075,6 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         positionLabel.setText(distance > 0 ? format("%.2f km  ·  %02d:%02d", distance / 1000, seconds / 60, seconds % 60) : "Start");
         map.progress(distance);
         road.progress(distance, running);
-        requestRoadJunctions();
         elevation.progress(distance);
         refreshComparison();
     }
@@ -2120,10 +2102,13 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
 
     private void refreshComparison() {
         RideRecording.Result ghostRide = fastestGhost ? previousRides.fastest() : previousRides.last();
+        double ghost = showGhost && ghostRide != null && finishedRide == null && elapsedMs > 0
+            ? ghostRide.distanceAt(elapsedMs) : Double.NaN;
+        map.comparison(ghost);
+        road.comparison(ghost);
         String ghostLabel = fastestGhost ? FASTEST_RIDE : LAST_RIDE;
         if (finishedRide == null && (!showGhost || ghostRide == null)) {
             comparisonRow.setVisibility(View.GONE);
-            map.comparison(Double.NaN);
             return;
         }
         comparisonRow.setVisibility(View.VISIBLE);
@@ -2131,13 +2116,9 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         if (finishedRide != null) {
             if (distance < route.length) comparisonInfo.setText("Fahrt beendet");
             else comparisonInfo.setText(previousRides.last() == null ? "Fahrt abgeschlossen" : timeDifference());
-            map.comparison(Double.NaN);
         } else if (elapsedMs == 0) {
             comparisonInfo.setText(ghostLabel + " · " + duration(ghostRide.duration()));
-            map.comparison(Double.NaN);
         } else {
-            double ghost = ghostRide.distanceAt(elapsedMs);
-            map.comparison(ghost);
             double gap = ghost - distance;
             comparisonInfo.setText(Math.abs(gap) < 3 ? ghostLabel + " · gleichauf"
                 : format("%s · %s %s", ghostLabel, shortDistance(Math.abs(gap)), gap > 0 ? "voraus" : "zurück"));
@@ -2649,8 +2630,6 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         startActionPulse.cancel();
         cancelWindRequest();
         weatherReader.shutdownNow();
-        cancelRoadRequest();
-        roadReader.shutdownNow();
         road.close();
         ui.removeCallbacksAndMessages(null);
         fileReader.execute(library::close);

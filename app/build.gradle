@@ -32,8 +32,6 @@ android {
 
     sourceSets {
         dummy.assets.srcDir 'src/demo/assets'
-        trainer.java.srcDir 'src/standard/java'
-        demo.java.srcDir 'src/standard/java'
     }
 
     androidResources {
@@ -47,5 +45,5 @@ android {
 }
 
 dependencies {
-    dummyImplementation 'com.google.android.filament:gltfio-android:1.75.0'
+    implementation 'com.google.android.filament:gltfio-android:1.75.0'
 }

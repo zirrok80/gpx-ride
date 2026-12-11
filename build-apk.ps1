@@ -12,7 +12,7 @@ function Invoke-Tool {
     if ($LASTEXITCODE -ne 0) { throw "$Program exited with code $LASTEXITCODE" }
 }
 
-function Get-DummyLibraries {
+function Get-FilamentLibraries {
     param([string] $Cache, [string] $Work)
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     $version = '1.75.0'
@@ -33,10 +33,10 @@ function Get-DummyLibraries {
         }
         $folder = Join-Path $Work $name
         [IO.Compression.ZipFile]::ExtractToDirectory($archive, $folder)
-        foreach ($abi in 'arm64-v8a', 'x86_64') {
-            $target = Join-Path $Work "lib/$abi"
+        foreach ($abi in Get-ChildItem (Join-Path $folder 'jni') -Directory) {
+            $target = Join-Path $Work "lib/$($abi.Name)"
             [IO.Directory]::CreateDirectory($target) | Out-Null
-            Copy-Item (Join-Path $folder "jni/$abi/*.so") -Destination $target
+            Copy-Item (Join-Path $abi.FullName '*.so') -Destination $target
         }
         Join-Path $folder 'classes.jar'
     }
@@ -74,10 +74,8 @@ try {
     $output = if ($OutputPath) { $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputPath) }
         else { Join-Path $buildDir $outputName }
 
-    $edition = if ($Dummy) { 'dummy' } else { 'standard' }
-    $editionSources = Join-Path $PSScriptRoot "app/src/$edition/java"
-    $sources = Get-ChildItem (Join-Path $source 'java'), $editionSources -Recurse -Filter '*.java' | ForEach-Object FullName
-    $libraries = if ($Dummy) { @(Get-DummyLibraries $buildDir $work) } else { @() }
+    $sources = Get-ChildItem (Join-Path $source 'java') -Recurse -Filter '*.java' | ForEach-Object FullName
+    $libraries = @(Get-FilamentLibraries $buildDir $work)
     $classpath = (@($androidJar) + $libraries) -join [IO.Path]::PathSeparator
     Invoke-Tool $java (@('-encoding', 'UTF-8', '-source', '17', '-target', '17', '-classpath', $classpath, '-d', $classes) + $sources)
     $classesJar = Join-Path $work 'classes.jar'
@@ -93,9 +91,10 @@ try {
     if (!$TrainerOnly) { $linkOptions += @('-A', (Join-Path $PSScriptRoot 'app/src/demo/assets')) }
     Invoke-Tool $aapt ($linkOptions + $resources)
     Invoke-Tool $jar @('--update', '--file', $unaligned, '-C', $dex, 'classes.dex')
+    Invoke-Tool $jar @('--update', '--no-compress', '--file', $unaligned, '-C', $work, 'lib')
     if ($Dummy) {
         Invoke-Tool $jar @('--update', '--no-compress', '--file', $unaligned,
-            '-C', $work, 'lib', '-C', (Join-Path $PSScriptRoot 'app/src/dummy'), 'assets')
+            '-C', (Join-Path $PSScriptRoot 'app/src/dummy'), 'assets')
     }
     Invoke-Tool (Join-Path $sdkTools 'zipalign.exe') @('-P', '16', '-f', '4', $unaligned, $aligned)
 
