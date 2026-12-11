@@ -96,6 +96,20 @@ public final class RideChecks {
         BikeProtocol.Metrics coasting = BikeProtocol.ftmsMetrics(hex("4400e803b0000000"), ftms);
         require(cadenceOnly != null && !cadenceOnly.hasPower() && coasting != null && coasting.hasPower()
             && coasting.watts() == 0, "FTMS distinguishes missing power from measured zero watts");
+
+        LivePowerAverage powerDisplay = new LivePowerAverage();
+        require(powerDisplay.at(1_000) == null, "live power starts without a measurement");
+        powerDisplay.add(1_000, 100);
+        require(powerDisplay.at(1_000) == 100, "live power shows the first sample immediately");
+        powerDisplay.add(1_800, 250);
+        powerDisplay.add(2_800, 0);
+        require(powerDisplay.at(4_000) == 110, "live power weights irregular samples by time and includes zero watts");
+        powerDisplay.add(4_200, 300);
+        require(powerDisplay.at(4_500) == 123, "live power clips old intervals to the last three seconds");
+        powerDisplay.clear();
+        powerDisplay.add(7_500, 140);
+        require(powerDisplay.at(7_500) == 140, "live power restarts with a fresh sample after clearing its history");
+
         require(BikeProtocol.heartRate(hex("0095")) == 149, "8-bit heart-rate measurement");
         require(BikeProtocol.heartRate(hex("070201")) == 258, "16-bit heart-rate measurement");
         require(BikeProtocol.heartRate(hex("16952a03")) == 149, "heart rate with skin contact and an RR interval");

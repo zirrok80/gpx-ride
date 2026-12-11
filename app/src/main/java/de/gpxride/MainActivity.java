@@ -104,6 +104,8 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
     private final ExecutorService fileReader = Executors.newSingleThreadExecutor();
     private final ExecutorService weatherReader = Executors.newSingleThreadExecutor();
     private final RidePhysics physics = new RidePhysics();
+    private final LivePowerAverage trainerPowerAverage = new LivePowerAverage();
+    private final LivePowerAverage demoPowerAverage = new LivePowerAverage();
     private RideRecording rideRecording = new RideRecording();
     private final Map<DeviceKind, DeviceRow> settingsDevices = new EnumMap<>(DeviceKind.class);
     private BikeBluetooth bluetooth;
@@ -429,7 +431,7 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         powerValue.setGravity(Gravity.CENTER);
         powerValue.setAutoSizeTextTypeUniformWithConfiguration(24, 56, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
         currentPower.addView(powerValue, top(-1, dp(64), 0));
-        currentPower.addView(text("W", 14, ACCENT, true), top(-2, -2, 0));
+        currentPower.addView(text("W · 3 s", 14, ACCENT, true), top(-2, -2, 0));
         live.addView(currentPower, weight(1));
 
         LinearLayout pulse = row();
@@ -1645,6 +1647,7 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
             return;
         }
         if (elapsedMs == 0) rideRecording = new RideRecording(powerZones, heartRateZones);
+        if (demoRide) demoPowerAverage.clear();
         feedback = "";
         running = true;
         startedAt = SystemClock.elapsedRealtime();
@@ -1668,6 +1671,7 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
                 double cadence = 88 - (gear - RidePhysics.DEFAULT_GEAR) * 2.0;
                 int watts = (int) Math.round(170 + Math.max(0, grade) * 6 + 13 * Math.sin(elapsedMs / 6_000.0));
                 metrics = new BikeProtocol.Metrics(watts, cadence);
+                demoPowerAverage.add(now, watts);
             } else if (now - Math.max(startedAt, measurementAt) > 5_000) {
                 pauseRide();
                 feedback = "Keine aktuellen Trainerdaten · Fahrt pausiert";
@@ -1820,6 +1824,8 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         metrics = value;
         measurementAt = SystemClock.elapsedRealtime();
         if (value.hasPower()) {
+            if (measurementAt - powerAt >= POWER_TIMEOUT_MS) trainerPowerAverage.clear();
+            trainerPowerAverage.add(measurementAt, value.watts());
             trainerWatts = value.watts();
             powerAt = measurementAt;
             ui.removeCallbacks(expirePower);
@@ -1836,6 +1842,7 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         if (!ready) {
             measurementAt = 0;
             powerAt = 0;
+            trainerPowerAverage.clear();
             ui.removeCallbacks(expirePower);
             if (running && !demoRide) pauseRide();
         }
@@ -2050,7 +2057,7 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
     private void refreshData() {
         if (powerValue == null) return;
         long now = SystemClock.elapsedRealtime();
-        displayPower(measuredPower(now));
+        displayPower(displayedPower(now));
         powerZoneBar.update(running ? rideRecording : null);
         boolean cadenceAvailable = running && demoRide
             || trainerReady && measurementAt > 0 && now - measurementAt < POWER_TIMEOUT_MS;
@@ -2092,7 +2099,13 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         var zone = watts != null && zones != null ? PowerZones.zone(zones.count(), zones.indexFor(watts)) : null;
         powerValue.setText(watts == null ? "—" : format("%d", watts));
         powerValue.setTextColor(zone == null ? INK : zone.color());
-        powerValue.setContentDescription(zone == null ? null : format("%d Watt, %s", watts, zone.name()));
+        powerValue.setContentDescription(watts == null ? null : format("%d Watt, 3-Sekunden-Mittel%s", watts,
+            zone == null ? "" : ", " + zone.name()));
+    }
+
+    private Integer displayedPower(long now) {
+        if (running && demoRide) return demoPowerAverage.at(now);
+        return measuredPower(now) == null ? null : trainerPowerAverage.at(now);
     }
 
     private Integer measuredPower(long now) {
