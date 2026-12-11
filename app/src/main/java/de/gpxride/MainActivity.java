@@ -2509,11 +2509,9 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
 
     private void addPowerDistribution(LinearLayout content, PowerDistribution distribution, PowerZones zones) {
         LinearLayout card = settingsCard(content, "Leistungsverteilung", 12);
-        TextView detail = distributionDetail(card);
         DistributionChart chart = DistributionChart.power(this, distribution, zones,
-            (view, bar) -> showDistributionDetail(detail, view, bar, distribution.total, "W"));
-        card.addView(chart, top(-1, dp(178), 6));
-        showDistributionDetail(detail, chart, chart.selectedBar(), distribution.total, "W");
+            time -> distributionTime(time, distribution.total));
+        card.addView(chart, top(-1, -2, 10));
     }
 
     private View heartRateResult(Integer pulse, RideRecording.HeartRateData heartRate) {
@@ -2526,11 +2524,9 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         }
         HeartRateDistribution distribution = heartRate.distribution();
         addResultRow(card, "Max. Puls", format("%d bpm", distribution.maximum()), null);
-        TextView detail = distributionDetail(card);
         DistributionChart chart = DistributionChart.heartRate(this, distribution, heartRate.zones(),
-            (view, bar) -> showDistributionDetail(detail, view, bar, distribution.total, "bpm"));
-        card.addView(chart, top(-1, dp(178), 6));
-        showDistributionDetail(detail, chart, chart.selectedBar(), distribution.total, "bpm");
+            time -> distributionTime(time, distribution.total));
+        card.addView(chart, top(-1, -2, 10));
 
         HeartRateZones zones = heartRate.zones();
         if (zones != null) {
@@ -2544,18 +2540,6 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
             }
         }
         return content;
-    }
-
-    private TextView distributionDetail(LinearLayout card) {
-        TextView detail = text("", 14, INK, true);
-        detail.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        card.addView(detail, top(-1, -2, 8));
-        return detail;
-    }
-
-    private static void showDistributionDetail(TextView detail, DistributionChart chart, int bar, long total, String unit) {
-        detail.setText(format("%d–%d %s · %s", chart.lower(bar), chart.upper(bar), unit,
-            distributionTime(chart.timeInBar(bar), total)));
     }
 
     private static String distributionTime(long time, long total) {

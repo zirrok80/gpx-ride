@@ -13,15 +13,16 @@ Arbeite im Git-Repo von GPX Ride, in der aktuellen Windows-Umgebung unter `D:/KI
 
 Die Java-Dateien liegen unter [app/src/main/java/de/gpxride](app/src/main/java/de/gpxride).
 
-- `MainActivity.java` enthält die Fahransicht, Einstellungen, Tourenbibliothek, Aktivitäten und das Fahrtergebnis. `RideColors.java` enthält die Graphit-Palette. `ResultPager.java` und `DistributionChart.java` gehören zur Ergebnisansicht.
+- `MainActivity.java` enthält die Fahransicht, Einstellungen, Tourenbibliothek, Aktivitäten und das Fahrtergebnis. `RideColors.java` enthält die Graphit-Palette. `ResultPager.java` und `DistributionChart.java` gehören zur Ergebnisansicht. Die Verteilungsdiagramme nutzen das lokal gebündelte Apache ECharts 6.1.0 unter `app/src/main/assets/charts/`. Die Android-View verwaltet Auswahl und Bedienung. Die native Zeichnung dient als Fallback.
 - `Route.java` liest GPX und berechnet Position, Steigung und Anstiege. `RouteMap.java` zeichnet die Strecke über OpenStreetMap. `RoadView.java` zeigt 3D-Modelle mit dem Cockpit. `RidePhysics.java` berechnet das virtuelle Tempo. `RouteWind.java` und `OpenMeteoWind.java` liefern Wind entlang der Strecke, wenn der Schalter im Fahrprofil aktiv ist.
 - `BikeBluetooth.java` verwaltet BLE-Verbindungen und steuert den Trainer per Zwift-Protokoll oder FTMS. `BikeProtocol.java` codiert Befehle und liest Messwerte und Tastendrücke. Am Zwift Ride schalten beide linken Tasten leichter und beide rechten härter.
 - `FilamentRoadScene.java` rendert die Fahrersicht im Trainer-Build und im Dummy. Der Dummy enthält zusätzlich **Freiburg in 3D** und **Bergstrecke in 3D** aus `app/src/dummy/assets/`. `RoadView.PreparedScene` enthält die Exportursprünge.
 - Für importierte GPX-Dateien plant `GeneratedRoadScenes.java` überlappende Abschnitte im Hintergrund. `LocalRoadData.java` lädt europäische OSM-Auszüge und Mapzen-Höhenkacheln und verwaltet den Android-Cache. `LocalRoadScene.java` baut die Geometrie in Metern, `LocalRoadMesh.java` schreibt sie als GLB für Filament. Der Datenabruf, Modellbau und Cache gehören zum Trainer-Build und zum Dummy. Solange kein Modell zur Position vorliegt, läuft die Fahrt auf der Karte weiter.
 - `RideRecording.java` zeichnet Fahrtdaten auf. `RouteLibrary.java` verwaltet GPX-Dateien und Fahrten lokal. Bei Änderungen am SQLite-Schema alte Fahrten per Migration weiter unterstützen. Leistungs- und Pulsdiagramme verwenden gespeicherte Messzeiten und die beim Fahrtstart gültigen Zonen. Alte Fahrten können nur den Durchschnittspuls enthalten.
 
-## Stand vom 10.12.2026
+## Stand vom 11.12.2026
 
+- Das Handy-Release **0.1.7** bringt die überarbeiteten Leistungs- und Pulsdiagramme mit Apache ECharts und die 3D-Streckenerzeugung auf dem Gerät für importierte GPX-Dateien.
 - Das Handy-Release **0.1.6** ergänzt die Fahrerperspektive mit Lenker, Händen, GPX-Kurven und Abzweigungen aus OpenStreetMap. Die beiden vorbereiteten Filament-Modelle sind in der Dummy-Variante verfügbar.
 - Mit **0.1.5** kamen ausgerichtete Dauer- und Prozentspalten in den Zonenlisten, grüne Schalter, automatisch speichernde Einstellungen und Steigungsfarben im Höhenprofil.
 - Die GPX-Auswahl läuft über **Touren → GPX importieren** oder **GPX öffnen** auf der leeren Karte. Beim Streckenwechsel während einer Fahrt bleibt die Abfrage zum Speichern, Löschen oder Abbrechen erhalten. Vorzeitiges Beenden läuft über **Pause → ■** auf der Karte.
