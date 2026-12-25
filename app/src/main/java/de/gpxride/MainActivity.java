@@ -4,6 +4,7 @@ import static de.gpxride.RideColors.ACCENT;
 import static de.gpxride.RideColors.BACKGROUND;
 import static de.gpxride.RideColors.DIM;
 import static de.gpxride.RideColors.GHOST;
+import static de.gpxride.RideColors.HINT;
 import static de.gpxride.RideColors.INK;
 import static de.gpxride.RideColors.INSET;
 import static de.gpxride.RideColors.OUTLINE;
@@ -147,7 +148,7 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
     private ValueAnimator startActionPulse;
     private boolean startAttentionVisible;
     private Button profileZoom, manageSegments;
-    private TextView powerValue, cadenceValue, speedValue, gearValue, averagePowerValue, energyValue;
+    private TextView powerValue, cadenceValue, speedValue, speedCaption, gearValue, averagePowerValue, averagePowerCaption, energyValue;
     private TextView heartRateValue;
     private HeartRateZones heartRateZones;
     private HeartRateEditor heartRateEditor;
@@ -163,6 +164,8 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
     private boolean demoAvailable;
     private boolean dummyMode;
     private boolean profileDetail;
+    private boolean averagePowerPerKg;
+    private int speedInfo;
     private boolean roadMode;
     private boolean showGhost;
     private boolean fastestGhost;
@@ -174,7 +177,7 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
     private double rideHeadwind;
     private DeviceKind pendingDevice = DeviceKind.TRAINER;
     private int loadGeneration;
-    private double mass, distance, speed;
+    private double mass, distance, speed, maxSpeed;
     private long elapsedMs, tickAt, startedAt, measurementAt, powerAt;
     private BikeProtocol.Metrics metrics = new BikeProtocol.Metrics(0, 0);
     private int gear = RidePhysics.DEFAULT_GEAR;
@@ -614,7 +617,9 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
 
         LinearLayout pace = column();
         LinearLayout speedRow = row();
-        speedValue = addMetric(speedRow, "km/h", INK, 26);
+        LinearLayout speedGroup = addMetricGroup(speedRow, "km/h", INK, 26, null, v -> cycleSpeedInfo());
+        speedValue = (TextView) speedGroup.getChildAt(0);
+        speedCaption = (TextView) speedGroup.getChildAt(1);
         pace.addView(speedRow);
         LinearLayout cadenceRow = row();
         cadenceValue = addMetric(cadenceRow, "rpm", INK, 26);
@@ -632,7 +637,9 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         separator.addView(powerZoneBar, new FrameLayout.LayoutParams(-1, dp(6)));
         stats.addView(separator, top(-1, -2, 7));
         LinearLayout totals = row();
-        averagePowerValue = addMetric(totals, "Ø Watt", INK, 22);
+        LinearLayout averagePowerGroup = addMetricGroup(totals, "Ø Watt", INK, 22, null, v -> toggleAveragePowerUnit());
+        averagePowerValue = (TextView) averagePowerGroup.getChildAt(0);
+        averagePowerCaption = (TextView) averagePowerGroup.getChildAt(1);
         energyValue = addMetric(totals, "kJ", INK, 22);
         gearValue = addMetric(totals, "Gang", INK, 22);
         stats.addView(totals, top(-1, -2, 5));
@@ -643,7 +650,10 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         profile.setPadding(dp(10), dp(6), dp(10), dp(4));
         LinearLayout profileHeader = row();
         profileHeader.setGravity(Gravity.CENTER_VERTICAL);
-        profileHeader.addView(text("Höhenprofil", 12, INK, true), weight(1));
+        TextView profileLabel = text("", 12, INK, true);
+        profileLabel.setCompoundDrawablesWithIntrinsicBounds(RideIcon.CLIMB.draw(dp(16), INK), null, null, null);
+        profileLabel.setContentDescription("Höhenprofil");
+        profileHeader.addView(profileLabel, weight(1));
         profileInfo = text("", 11, DIM, false);
         profileHeader.addView(profileInfo);
         manageSegments = button("Segmente", false, v -> showSegments());
@@ -2176,6 +2186,7 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
             double headwind = routeWind == null ? 0 : routeWind.at(distance).headwind(route.headingRadians(distance));
             rideHeadwind += (headwind - rideHeadwind) * Math.min(1, dt / 2);
             speed = physics.advance(dt, watts == null ? 0 : watts, grade, mass, rideHeadwind);
+            maxSpeed = Math.max(maxSpeed, speed);
             approach.advance(speed, dt);
             distance = Math.min(route.length, distance + speed * dt);
             rideRecording.update(elapsedMs, Math.min(interval, 500), distance, watts, dummyMode ? dummyPulse() : livePulse);
@@ -2217,6 +2228,7 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         rideRecording = new RideRecording();
         distance = 0;
         speed = 0;
+        maxSpeed = 0;
         elapsedMs = 0;
         gear = RidePhysics.DEFAULT_GEAR;
         physics.reset();
@@ -2571,6 +2583,22 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         return !dummyMode && !trainerReady && (!demoRoute || elapsedMs > 0 && !demoRide);
     }
 
+    private void toggleAveragePowerUnit() {
+        averagePowerPerKg = !averagePowerPerKg;
+        averagePowerCaption.setText(averagePowerPerKg ? "W/kg" : "Ø Watt");
+        refreshData();
+    }
+
+    private void cycleSpeedInfo() {
+        speedInfo = (speedInfo + 1) % 3;
+        speedCaption.setText(switch (speedInfo) {
+            case 1 -> "Ø km/h";
+            case 2 -> "Max km/h";
+            default -> "km/h";
+        });
+        refreshData();
+    }
+
     private void refreshData() {
         if (powerValue == null) return;
         long now = SystemClock.elapsedRealtime();
@@ -2580,12 +2608,21 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
             || trainerReady && measurementAt > 0 && now - measurementAt < POWER_TIMEOUT_MS;
         cadenceValue.setText(cadenceAvailable ? format("%.0f", metrics.cadence()) : "—");
         Integer average = rideRecording.averageWatts();
-        averagePowerValue.setText(average == null ? "—" : format("%d", average));
+        if (averagePowerPerKg) {
+            Integer current = displayedPower(now);
+            averagePowerValue.setText(current == null ? "—" : format("%.1f", current / mass));
+        } else {
+            averagePowerValue.setText(average == null ? "—" : format("%d", average));
+        }
         energyValue.setText(average == null ? "—" : format("%.1f", rideRecording.kilojoules()));
         if (dummyMode) {
             displayHeartRate(running ? dummyPulse() : 0);
         }
-        speedValue.setText(format("%.1f", 3.6 * speed));
+        switch (speedInfo) {
+            case 1 -> speedValue.setText(elapsedMs > 0 ? format("%.1f", 3.6 * distance / (elapsedMs / 1_000.0)) : "—");
+            case 2 -> speedValue.setText(maxSpeed > 0 ? format("%.1f", 3.6 * maxSpeed) : "—");
+            default -> speedValue.setText(format("%.1f", 3.6 * speed));
+        }
         gearValue.setText(format("%02d", gear));
         if (route == null) return;
         refreshWindBadge();
@@ -3233,6 +3270,11 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
     }
 
     private TextView addMetric(LinearLayout row, String label, int color, int size, RideIcon symbol) {
+        return (TextView) addMetricGroup(row, label, color, size, symbol, null).getChildAt(0);
+    }
+
+    private LinearLayout addMetricGroup(LinearLayout row, String label, int color, int size,
+                                        RideIcon symbol, View.OnClickListener click) {
         LinearLayout group = column();
         boolean primary = symbol != null;
         group.setGravity(Gravity.CENTER);
@@ -3249,8 +3291,13 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         group.addView(value, top(-1, dp(primary ? 64 : size * 1.18), 0));
         caption.setGravity(Gravity.CENTER);
         group.addView(caption, top(-2, -2, 0));
+        if (click != null) {
+            group.setOnClickListener(click);
+            caption.setCompoundDrawablesWithIntrinsicBounds(null, null, RideIcon.SWAP.draw(dp(12), HINT), null);
+            caption.setCompoundDrawablePadding(dp(4));
+        }
         row.addView(group, weight(1));
-        return value;
+        return group;
     }
 
     private Button button(String label, boolean primary, View.OnClickListener action) {
