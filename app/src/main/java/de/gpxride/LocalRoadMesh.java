@@ -123,12 +123,16 @@ final class LocalRoadMesh {
     }
 
     byte[] glb(CachedScene scene) throws Exception {
+        return glb(scene, null);
+    }
+
+    byte[] glb(CachedScene scene, byte[] labels) throws Exception {
         int vertexBytes = verticesUsed * Float.BYTES;
         int indexBytes = indicesUsed * Integer.BYTES;
         int roadIndexBytes = roadIndicesUsed * Integer.BYTES;
         int imageStart = vertexBytes + indexBytes + roadIndexBytes;
         boolean textured = roadIndicesUsed > 0;
-        byte[] image = textured ? RoadTexture.PNG : new byte[0];
+        byte[] image = labels != null ? labels : textured ? RoadTexture.PNG : new byte[0];
         int binaryBytes = (imageStart + image.length + 3) & ~3;
         int vertexCount = verticesUsed / STRIDE;
         var metadata = new JSONArray();
@@ -231,15 +235,19 @@ final class LocalRoadMesh {
         try (var stream = new DataInputStream(Files.newInputStream(file.toPath()))) {
             if (readInt(stream) != GLB || readInt(stream) != 2 || readInt(stream) != file.length()) return null;
             int length = readInt(stream);
-            if (length <= 0 || length > 16_384 || readInt(stream) != JSON_CHUNK) return null;
+            if (length <= 0 || length > 32_768 || readInt(stream) != JSON_CHUNK) return null;
             byte[] header = new byte[length];
             stream.readFully(header);
             var extras = new JSONObject(new String(header, StandardCharsets.UTF_8)).getJSONObject("extras");
             var track = extras.getJSONArray("track");
-            if (track.length() != count) return null;
+            // Older cached roads have no lateral slope. Keep their geometry usable offline.
+            int stride = RoadView.Model.TRACK_STRIDE;
+            boolean legacy = track.length() == count / stride * (stride - 1);
+            if (track.length() != count && !legacy) return null;
             double[] values = new double[count];
-            for (int i = 0; i < count; i++) {
-                values[i] = track.getDouble(i);
+            for (int i = 0, j = 0; i < count; i++) {
+                if (legacy && i % stride == stride - 1) continue;
+                values[i] = track.getDouble(j++);
                 if (!Double.isFinite(values[i])) return null;
             }
             file.setLastModified(System.currentTimeMillis());

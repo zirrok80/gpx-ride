@@ -2,14 +2,38 @@
 
 Android-App ab Android 12 für eigene Indoor-Routen mit dem Wahoo KICKR CORE 2 und den Schaltknöpfen des Zwift Ride. Die App zeigt die Strecke auf OpenStreetMap, die virtuelle Position, das Höhenprofil, Watt, Trittfrequenz, Tempo, Steigung, Restdistanz, Gang und Puls. Die Variante mit Beispielstrecke kann zusätzlich eine Fahrt mit simulierten Fahrdaten anzeigen.
 
+## Mehrere Personen auf einem Gerät
+
+Tippe unter **Einstellungen** auf die Profilkarte. Der grüne Haken markiert das aktive Profil. Tippe auf einen Namen, um zu wechseln, oder auf den Stift daneben, um das Profil umzubenennen. So gibst du auch dem ersten Profil „Fahrer 1“ deinen Namen. Über **Neues Profil erstellen** legst du ein weiteres Profil an und wechselst direkt dorthin. Die App merkt sich die Auswahl und zeigt den Namen unter dem Streckentitel an.
+
+Jedes Profil hat eigene Einstellungen, Touren, Favoriten, Aktivitäten, Vergleichsfahrten und Statistiken. Importiere eine gemeinsam genutzte GPX-Datei in jedem gewünschten Profil. Die Profile sind lokal und ohne Passwort für alle zugänglich, die das Gerät bedienen können. Daten aus Entwicklungsständen vor Einführung der Profile werden nicht übernommen.
+
+Beende eine laufende oder pausierte Fahrt vor dem Wechsel. Verbinde Bluetooth-Geräte danach erneut.
+
 ## Eine Strecke fahren
 
 1. **GPX-Ride.apk** auf dem Android-Gerät installieren. Über **GPX öffnen** in der leeren Karte oder **Touren → GPX importieren** einen Export mit Höhenpunkten auswählen. Die App übernimmt GPX-Tracks und -Routen über den Android-Dateidialog.
-2. Über das Menü **☰** die **Einstellungen** öffnen. Unter **Fahrprofil** das Gesamtgewicht von Fahrer und virtuellem Fahrrad eintragen. Das Gewicht wird beim Abschließen der Eingabe oder beim Verlassen des Felds gespeichert. Vorgabe sind 85 kg.
-3. Unter **Bluetooth** den Trainer aufwecken, suchen und verbinden. Danach beide Lenkerseiten aufwecken und bei **Zwift Ride** auf **Suchen** tippen. Einen Bluetooth-Pulsmesser kannst du in derselben Liste verbinden. Einen Brust- oder Armgurt dafür anlegen. Bei einer Sportuhr zuerst die Bluetooth-Pulsübertragung aktivieren. Andere Apps mit Trainersteuerung schließen.
+2. Über das Zahnrad oben rechts die **Einstellungen** öffnen. Unter **Fahrprofil** das Gesamtgewicht von Fahrer und virtuellem Fahrrad eintragen. Das Gewicht wird beim Abschließen der Eingabe oder beim Verlassen des Felds gespeichert. Vorgabe sind 85 kg.
+3. Unter **Geräte** den Trainer aufwecken, suchen und verbinden. Danach beide Lenkerseiten aufwecken und bei **Zwift Ride** auf **Suchen** tippen. Einen Bluetooth-Pulsmesser kannst du in derselben Liste verbinden. Einen Brust- oder Armgurt dafür anlegen. Bei einer Sportuhr zuerst die Bluetooth-Pulsübertragung aktivieren. Andere Apps mit Trainersteuerung schließen.
 4. Die Fahrt über **▶** unten links in der Karte starten oder fortsetzen. Während der Fahrt kannst du dort mit **⏸** pausieren. Die linken Schaltknöpfe am Lenker schalten leichter, die rechten härter.
 
-Komoot-Strecken werden als GPX-Datei importiert. Komoot verlangt für den Export eine freigeschaltete Startregion. Importierte GPX-Dateien werden lokal in der **Tourenbibliothek** gespeichert. Über **Touren** kannst du sie erneut öffnen und als Favoriten markieren.
+Komoot-Strecken werden als GPX-Datei importiert. Komoot verlangt für den Export eine freigeschaltete Startregion. Importierte GPX-Dateien werden lokal in der **Tourenbibliothek** gespeichert. Unter **Touren** zeigt jede importierte Strecke ihren Verlauf und bei vorhandenen Höhendaten ein kleines Höhenprofil. Tippe auf die Karte, um die Strecke zu öffnen, oder auf den Stern, um sie als Favorit zu markieren. Über den grünen Plus-Button unten rechts importierst du weitere GPX-Dateien.
+
+### Sprints, KOMs und Zeitfahren
+
+Etwa zwei Minuten vor einer Wertung erscheint unter der Karte oder 3D-Ansicht eine Zeile mit dem Segmentnamen und der geschätzten Zeit bis zum Start. Die Schätzung folgt dem über etwa drei Sekunden geglätteten Fahrtempo. Bei Stillstand oder Pause verschwindet die Vorschau. Auf der Karte markieren **S** und **Z** die Grenzen. Im Höhenprofil zeigen Pins die kommenden Starts in der Gesamtansicht und im 1-km-Ausschnitt. Grün steht für Sprint, Rot für KOM und Blau für Zeitfahren. Der nächste Pin ist größer. Sobald du den Start passiert hast, verschwindet er. Tippe auf einen Pin, um die Segmentdetails zu öffnen. Die letzten zehn Sekunden vor dem Start sind farblich hervorgehoben. Während der Wertung siehst du die verbleibenden Meter, die laufende Zeit und deinen Fortschritt. Im Fahrtergebnis stehen alle vollständig gefahrenen Wertungen.
+
+Bei Strecken mit Höhenwerten schlägt die App automatisch grüne Sprints und rote KOMs vor. Ein Sprint ist 250 m lang und bleibt in jedem 50-m-Abschnitt zwischen −2 und +2 % Steigung. Zwischen Sprintstarts liegen mindestens 5 km. Für eine Bergwertung muss ein erkannter Anstieg mindestens 300 m lang und im Schnitt mindestens 3,5 % steil sein. Zwischen vorgeschlagenen Bergwertungen bleiben mindestens 400 m frei.
+
+Tippe vor der Fahrt am Höhenprofil auf **Segmente**. Wähle eine Wertung zum Ändern oder Löschen oder erstelle über **+ Neu** eine eigene, auch ohne Höhendaten. Wähle Sprint, KOM oder Zeitfahren. Tippe im Profil erst den Start, dann das Ziel an oder gib die Positionen in Metern ab Streckenbeginn ein. Wertungen müssen mindestens 20 m lang sein und dürfen sich weder überschneiden noch GPX-Lücken überqueren. Die Auswahl wird für dieses Profil und diese Strecke gespeichert. **Automatik** ersetzt nach Bestätigung alle eigenen Wertungen durch neue Vorschläge.
+
+Der Geist startet bei jeder Wertung gleichzeitig mit dir. Die Einstellung für die letzte oder schnellste Fahrt gilt innerhalb einer Wertung für die letzte oder schnellste **Segmentzeit**. Ein lila Punkt im Balken zeigt die Position des Geists, der Text deinen zeitlichen Vorsprung oder Rückstand. Die App berechnet die Zeiten aus gespeicherten Fahrtspuren, auch rückwirkend für geänderte Segmente und vollständig gefahrene Abschnitte einer Teilfahrt. Bei älteren oder stark verdichteten Spuren sind die Zeiten Näherungen. Pausenzeiten zählen wie bei der übrigen Fahrt nicht mit.
+
+### Höhenprofil und 3D
+
+In der **3D-Ansicht** markieren farbige Bögen und Linien den Start und das Ziel. Der Startbogen trägt den Namen und die Länge der Wertung, bei Bergwertungen mit Höhendaten auch die mittlere Steigung. Fahnen und Markierungen am Fahrbahnrand kündigen den Start an. Das Ziel erkennst du an den karierten Flächen und den seitlichen Absperrungen.
+
+Vor dem Start stehen am rechten Straßenrand je nach verfügbarem Anlauf Schilder bei 300, 200, 100 und 50 m. Vor dem Ziel kommen bei längeren Wertungen 500 und 1.000 m hinzu. Die Schilder liegen innerhalb des jeweiligen Anlaufs oder Segments. Bei einer gemeinsamen Start- und Ziellinie steht nur ein Zielbogen. Die Markierungen werden beim Bearbeiten der Segmente unabhängig vom Landschaftsmodell neu aufgebaut.
 
 Bei Strecken mit Höhendaten zeigt das Höhenprofil den nächsten Anstieg mit Entfernung, Länge und durchschnittlicher Steigung. Es markiert Abschnitte ab 5 % Steigung gelb und ab 10 % rot. **1 km** zeigt den nächsten Kilometer ab der aktuellen Position. GPX-Dateien ohne Höhenwerte lassen sich mit flachem Profil abfahren.
 
@@ -23,9 +47,9 @@ Unter **Einstellungen → Fahrprofil → Leistungszonen** kannst du eine FTP in 
 
 Mit **Einstellungen → Fahrprofil → Windsimulation** kannst du optional die aktuellen Winddaten von [Open-Meteo](https://open-meteo.com/en/license) für mehrere Punkte entlang deiner GPX-Strecke abrufen. Der Pfeil unten rechts auf der Karte zeigt, wohin der Wind weht, und die Zahl zeigt die Windgeschwindigkeit. Für die Simulation zählt der Windanteil in Fahrtrichtung. Er beeinflusst das virtuelle Tempo und wird am Trainer als gedämpfter Auf- oder Abschlag auf die Steigung umgesetzt. Ohne verfügbare Winddaten kannst du normal weiterfahren.
 
-Im Ziel öffnet sich die Seite **Fahrtergebnis** mit der Fahrtstatistik und den Optionen **Speichern** und **Löschen**. Sie zeigt die beste Durchschnittsleistung über 5 Sekunden, 1 Minute, 5 Minuten und 20 Minuten, sobald für die jeweilige Dauer ein durchgehender Abschnitt mit Leistungsdaten vorliegt. Wenn du eine Fahrt vorzeitig beenden möchtest, pausiere sie und tippe unten links auf **■** neben dem grünen Knopf zum Weiterfahren. Beim vorzeitigen Beenden oder beim Wechsel zu einer anderen GPX-Strecke kannst du die Abfrage zusätzlich abbrechen und die bisherige Fahrt fortsetzen. Unter **☰ → Aktivitäten** findest du die gespeicherten Fahrten der geöffneten Strecke, einschließlich Teilfahrten. Jeder Eintrag zeigt Streckenname, Datum, Distanz und Fahrzeit. Tippe auf eine Fahrt, um ihr vollständiges Fahrtergebnis zu öffnen.
+Im Ziel öffnet sich die Seite **Fahrtergebnis** mit der Fahrtstatistik und den Optionen **Speichern** und **Löschen**. Sie zeigt die beste Durchschnittsleistung über 5 Sekunden, 1 Minute, 5 Minuten und 20 Minuten, sobald für die jeweilige Dauer ein durchgehender Abschnitt mit Leistungsdaten vorliegt. Wenn du eine Fahrt vorzeitig beenden möchtest, pausiere sie und tippe unten links auf **■** neben dem grünen Knopf zum Weiterfahren. Beim vorzeitigen Beenden oder beim Wechsel zu einer anderen GPX-Strecke kannst du die Abfrage zusätzlich abbrechen und die bisherige Fahrt fortsetzen. Unter **Einstellungen → Aktivitäten** findest du die gespeicherten Fahrten der geöffneten Strecke, einschließlich Teilfahrten. Jeder Eintrag zeigt Streckenname, Datum, Distanz und Fahrzeit. Tippe auf eine Fahrt, um ihr vollständiges Fahrtergebnis zu öffnen.
 
-Unter **☰ → Statistiken** stehen Gesamtdistanz, Fahrzeit, Höhenmeter bergauf, mechanische Arbeit und die höchsten Leistungswerte aus allen gespeicherten Fahrten. Bei Teilfahrten zählt der bis dahin gefahrene Streckenabschnitt.
+Unter **Einstellungen → Statistiken** stehen Gesamtdistanz, Fahrzeit, Höhenmeter bergauf, mechanische Arbeit und die höchsten Leistungswerte aus allen gespeicherten Fahrten. Bei Teilfahrten zählt der bis dahin gefahrene Streckenabschnitt.
 
 Im **Fahrtergebnis** stehen die Leistungswerte neben den bis dahin besten Werten aller gespeicherten Fahrten. Ein erster oder höherer Wert erscheint grün als **Neuer Bestwert**.
 
@@ -54,6 +78,8 @@ Importierte Strecken verwenden im Dummy dieselbe 3D-Berechnung auf dem Gerät wi
 Für einen Test der automatisch erzeugten Bergstrecke importiere [Ebringen als GPX](app/src/dummy/assets/ebringen/route.gpx) über **Touren → GPX importieren**. An der Kuppe und in der Abfahrt ist das Fernterrain sichtbar.
 
 Im Dummy öffnet **Touren → Freiburg in 3D** die Kreuzung Stühlingerstraße/Klarastraße. **Touren → Bergstrecke in 3D** startet die rund 730 Meter lange Testfahrt auf der Schönbergstraße und der Ebringer Umgehungsstraße. Sie führt über eine kurvige Steigung zur Kuppe bei den Berghauser Matten und weiter in die Abfahrt. Filament bewegt die Kamera auf Augenhöhe entlang der Strecke. Mit **3D** öffnest du die Fahreransicht. Das Kartensymbol bringt dich zurück zur Karte. Beide vorbereiteten Modelle stehen offline zur Verfügung. Beim Start eines neuen Emulators aktiviert das Skript die Grafikbeschleunigung des Rechners. [Filament](https://github.com/google/filament)
+
+Neben jeder vorbereiteten `route.gpx` liegt eine `crossfall.txt` für die Fahrbahnmarkierungen. Jede Zeile enthält die Querneigung in Promille, positiv nach rechts ansteigend. Die Werte sind gleichmäßig von Streckenstart bis Streckenende im Abstand von etwa zwei Metern verteilt. Sie stammen aus dem Höhenunterschied der Asphaltflächen 1,8 m rechts und links der Spur im unkomprimierten Modell. Bei einem neuen Export die GPX-Höhen und die Querneigung gegen das Modell prüfen. Für importierte Strecken speichert die App die Querneigung direkt im 3D-Cache. Ältere Cache-Abschnitte ohne diesen Wert verwenden eine waagerechte Querlinie.
 
 Die beiden Modelle wurden mit OSM2World 0.4.0 aus OpenStreetMap-Auszügen erzeugt. Für das Gelände nutzt der Export `NaturalNeighborInterpolator` mit den auf drei Bogensekunden heruntergerechneten Mapzen-Höhenkacheln. gltfpack komprimiert die GLB-Dateien und begrenzt ihre Texturen auf 256 Pixel. [OpenStreetMap-Mitwirkende](https://www.openstreetmap.org/copyright) · [OSM2World](https://osm2world.org/) · [Mapzen Terrain Tiles](https://registry.opendata.aws/terrain-tiles/)
 

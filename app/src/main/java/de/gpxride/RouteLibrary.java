@@ -26,7 +26,7 @@ final class RouteLibrary extends SQLiteOpenHelper {
     private final AssetManager assets;
 
     record Entry(String id, String name, double meters, double climb, boolean elevation,
-                 boolean favorite, long lastRidden) {}
+                 boolean favorite, long lastRidden, byte[] preview) {}
     record Imported(String id, Route route) {}
     record SavedRide(long savedAt, boolean completed, long duration, double meters,
                      Integer watts, Integer pulse, Double kilojoules, RideRecording.PowerZoneTimes powerZoneTimes,
@@ -35,9 +35,9 @@ final class RouteLibrary extends SQLiteOpenHelper {
     record Statistics(long rides, double meters, long duration, double climb, long ridesWithClimb,
                       double kilojoules, long ridesWithPower, PeakPower.Bests peaks) {}
 
-    RouteLibrary(Context context) {
-        super(context.getApplicationContext(), "routes.db", null, 8);
-        routesDirectory = new File(context.getFilesDir(), "routes");
+    RouteLibrary(Context context, int riderId) {
+        super(context.getApplicationContext(), "routes-" + riderId + ".db", null, 9);
+        routesDirectory = new File(context.getFilesDir(), "routes-" + riderId);
         assets = context.getAssets();
     }
 
@@ -50,13 +50,15 @@ final class RouteLibrary extends SQLiteOpenHelper {
                 climb REAL NOT NULL,
                 elevation INTEGER NOT NULL,
                 favorite INTEGER NOT NULL DEFAULT 0,
-                last_ridden INTEGER NOT NULL DEFAULT 0
+                last_ridden INTEGER NOT NULL DEFAULT 0,
+                preview BLOB
             )
             """);
         createRideHistory(db);
     }
 
     @Override public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
+        if (oldVersion < 9) db.execSQL("ALTER TABLE routes ADD COLUMN preview BLOB");
         if (oldVersion < 3) createRideHistory(db);
         else {
             if (oldVersion < 4) db.execSQL("ALTER TABLE rides ADD COLUMN power_zone_times TEXT");
@@ -136,6 +138,7 @@ final class RouteLibrary extends SQLiteOpenHelper {
             var values = new ContentValues();
             values.put("id", id);
             values.put("name", route.name);
+            values.put("preview", RoutePreview.sample(route));
             values.put("meters", route.length);
             values.put("climb", route.climb);
             values.put("elevation", route.hasElevation ? 1 : 0);
@@ -167,12 +170,27 @@ final class RouteLibrary extends SQLiteOpenHelper {
     List<Entry> entries() {
         List<Entry> entries = new ArrayList<>();
         try (var result = getReadableDatabase().rawQuery("""
-                SELECT id, name, meters, climb, elevation, favorite, last_ridden
+                SELECT id, name, meters, climb, elevation, favorite, last_ridden, preview
                 FROM routes ORDER BY favorite DESC, last_ridden DESC, name COLLATE NOCASE
                 """, null)) {
             while (result.moveToNext()) {
                 entries.add(new Entry(result.getString(0), result.getString(1), result.getDouble(2),
-                    result.getDouble(3), result.getInt(4) != 0, result.getInt(5) != 0, result.getLong(6)));
+                    result.getDouble(3), result.getInt(4) != 0, result.getInt(5) != 0, result.getLong(6), result.getBlob(7)));
+            }
+        }
+        // Generate missing previews once for routes imported before the preview column existed.
+        for (int i = 0; i < entries.size(); i++) {
+            Entry entry = entries.get(i);
+            if (entry.preview() != null) continue;
+            try {
+                byte[] preview = RoutePreview.sample(load(entry.id()));
+                ContentValues values = new ContentValues();
+                values.put("preview", preview);
+                getWritableDatabase().update("routes", values, "id = ?", new String[]{entry.id()});
+                entries.set(i, new Entry(entry.id(), entry.name(), entry.meters(), entry.climb(),
+                    entry.elevation(), entry.favorite(), entry.lastRidden(), preview));
+            } catch (Exception e) {
+                android.util.Log.w("GPXRide", "Route preview unavailable", e);
             }
         }
         return entries;
@@ -182,6 +200,28 @@ final class RouteLibrary extends SQLiteOpenHelper {
         var values = new ContentValues();
         values.put("favorite", favorite ? 1 : 0);
         getWritableDatabase().update("routes", values, "id = ?", new String[] {id});
+    }
+
+    RideRecording.Result rideTrace(long id) {
+        try (var row = getReadableDatabase().rawQuery("SELECT duration, trace FROM rides WHERE id = ?",
+                new String[]{Long.toString(id)})) {
+            return row.moveToFirst() && !row.isNull(1)
+                ? RideRecording.Result.fromTrace(row.getLong(0), null, null, row.getBlob(1)) : null;
+        }
+    }
+
+    Segments.History segmentHistory(String id, java.util.List<Segments.Section> sections) {
+        var history = new Segments.History();
+        if (sections.isEmpty()) return history;
+        try (var rows = getReadableDatabase().rawQuery(
+                "SELECT duration, trace FROM rides WHERE route_id = ? AND trace IS NOT NULL ORDER BY id",
+                new String[]{rideRouteId(id)})) {
+            while (rows.moveToNext()) {
+                var ride = RideRecording.Result.fromTrace(rows.getLong(0), null, null, rows.getBlob(1));
+                if (ride != null) history.add(sections, ride);
+            }
+        }
+        return history;
     }
 
     RideRecording.PreviousRides previousRides(String id) {

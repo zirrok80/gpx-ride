@@ -33,14 +33,45 @@ final class RoadView extends FrameLayout {
         boolean ready();
         boolean covers(double meters);
         boolean replaceModel(Model replacement);
+        void segments(java.util.List<Segments.Section> sections);
         void close();
     }
 
     record TrackPoint(double x, double y, double z, double width) {}
 
+    record Track(Route route, Model model, LocalRoadScene.Projection projection) {
+        Track(Route route, Model model) {
+            this(route, model, new LocalRoadScene.Projection(model.originLat(), model.originLon()));
+        }
+
+        TrackPoint point(double meters) {
+            var matched = model.pointAt(meters);
+            if (matched != null) return matched;
+            var p = route.at(meters);
+            var projected = projection.project(p.lat(), p.lon());
+            return new TrackPoint(projected.x(), p.elevation(), projected.z(), 6);
+        }
+
+        double heading(double meters) {
+            if (model.track() != null) {
+                var before = point(meters - 2);
+                var after = point(meters + 5);
+                double dx = after.x() - before.x(), dz = before.z() - after.z();
+                if (Math.hypot(dx, dz) > 0.2) return Math.atan2(dx, dz);
+            }
+            return route.headingRadians(meters, 5);
+        }
+    }
+
     record Model(String asset, File file, double originLat, double originLon,
             double start, double end, double[] track, double viewDistance) {
-        static final int TRACK_STRIDE = 4;
+        static final int TRACK_STRIDE = 5;
+
+        double crossfall(double meters) {
+            double sample = Math.max(0, Math.min(1, (meters - start) / (end - start))) * (track.length / TRACK_STRIDE - 1);
+            int before = Math.min(track.length / TRACK_STRIDE - 2, (int) sample);
+            return coordinateAt(before * TRACK_STRIDE + 4, sample - before);
+        }
 
         boolean covers(double meters) { return meters >= start && meters <= end; }
 
@@ -77,6 +108,12 @@ final class RoadView extends FrameLayout {
     private PreparedScene preparedScene;
     private Model model;
     private Scene scene;
+    private java.util.List<Segments.Section> sections = java.util.List.of();
+
+    void segments(java.util.List<Segments.Section> value) {
+        sections = value;
+        if (scene != null) scene.segments(value);
+    }
 
     RoadView(Context context, Runnable onReady) {
         super(context);
@@ -116,6 +153,7 @@ final class RoadView extends FrameLayout {
                 model = null;
                 return false;
             }
+            scene.segments(sections);
             addView(scene.view(), new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
         } else if (model != null && !scene.replaceModel(model)) {
             model = null;

@@ -28,6 +28,9 @@ import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
 import java.nio.file.StandardOpenOption;
+import java.util.List;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.function.DoubleSupplier;
 
 final class FilamentRoadScene implements RoadView.Scene, UiHelper.RendererCallback {
@@ -59,7 +62,12 @@ final class FilamentRoadScene implements RoadView.Scene, UiHelper.RendererCallba
     private Surface window;
     private FilamentAsset model, pendingAsset, ghost;
     private RoadView.Model roadModel, pendingModel, renderedModel;
-    private LocalRoadScene.Projection projection;
+    private RoadView.Track track;
+    private List<Segments.Section> sections = List.of();
+    private final java.util.concurrent.ExecutorService markerWorker = Executors.newSingleThreadExecutor();
+    private Future<?> markerJob;
+    private FilamentAsset markers;
+    private int markerVersion;
     private double aspectRatio;
     private int[] ghostEntities;
     private int ghostTransform;
@@ -178,8 +186,64 @@ final class FilamentRoadScene implements RoadView.Scene, UiHelper.RendererCallba
         pendingModel = null;
         scene.addEntities(model.getEntities());
         model.releaseSourceData();
-        projection = new LocalRoadScene.Projection(roadModel.originLat(), roadModel.originLon());
+        track = new RoadView.Track(route, roadModel);
+        rebuildMarkers();
         updateCameraProjection();
+    }
+
+    @Override public void segments(List<Segments.Section> value) {
+        if (sections.equals(value)) return;
+        sections = value;
+        if (track != null) rebuildMarkers();
+    }
+
+    private void clearMarkers() {
+        markerVersion++;
+        if (markerJob != null) markerJob.cancel(true);
+        if (markers != null) {
+            scene.removeEntities(markers.getEntities());
+            assets.destroyAsset(markers);
+            markers = null;
+        }
+    }
+
+    private void rebuildMarkers() {
+        clearMarkers();
+        if (sections.isEmpty()) return;
+        int version = markerVersion;
+        var source = track;
+        var selection = sections;
+        var files = texture.getContext().getAssets();
+        markerJob = markerWorker.submit(() -> {
+            try {
+                var data = SegmentScenery.build(source, selection, files);
+                if (data != null && !Thread.currentThread().isInterrupted()) {
+                    texture.post(() -> {
+                        if (!closed && version == markerVersion) loadMarkers(data);
+                    });
+                }
+            } catch (Exception e) {
+                Log.w("GPXRide", "Could not build segment scenery", e);
+            }
+        });
+    }
+
+    private void loadMarkers(ByteBuffer data) {
+        ResourceLoader loader = null;
+        try {
+            markers = assets.createAsset(data);
+            if (markers == null) throw new IOException("Invalid segment model");
+            loader = new ResourceLoader(engine);
+            loader.loadResources(markers);
+            markers.releaseSourceData();
+            scene.addEntities(markers.getEntities());
+            renderedMeters = Double.NaN;
+        } catch (Exception | LinkageError error) {
+            Log.w("GPXRide", "Could not load segment scenery", error);
+            clearMarkers();
+        } finally {
+            if (loader != null) loader.destroy();
+        }
     }
 
     private static ByteBuffer modelData(Context context, RoadView.Model roadModel) throws IOException {
@@ -256,21 +320,11 @@ final class FilamentRoadScene implements RoadView.Scene, UiHelper.RendererCallba
     }
 
     private RoadView.TrackPoint roadPoint(double meters) {
-        var matched = roadModel.pointAt(meters);
-        if (matched != null) return matched;
-        var point = route.at(meters);
-        var projected = projection.project(point.lat(), point.lon());
-        return new RoadView.TrackPoint(projected.x(), point.elevation(), projected.z(), 6);
+        return track.point(meters);
     }
 
     private double roadHeading(double meters) {
-        if (roadModel.track() != null) {
-            var before = roadPoint(meters - 2);
-            var after = roadPoint(meters + 5);
-            double dx = after.x() - before.x(), dz = before.z() - after.z();
-            if (Math.hypot(dx, dz) > 0.2) return Math.atan2(dx, dz);
-        }
-        return route.headingRadians(meters, 5);
+        return track.heading(meters);
     }
 
     private static double laneOffset(double width, double wanted) {
@@ -384,6 +438,8 @@ final class FilamentRoadScene implements RoadView.Scene, UiHelper.RendererCallba
         closed = true;
         active(false);
         surface.detach();
+        clearMarkers();
+        markerWorker.shutdownNow();
         cancelPendingModel();
         if (ghost != null) {
             if (ghostVisible) scene.removeEntities(ghostEntities);

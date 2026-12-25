@@ -46,6 +46,25 @@ final class RouteMap extends View {
     private Route route;
     private Route.Location position;
     private Route.Location comparisonPosition;
+    private Segments.Section section;
+
+    void segment(Segments.Section value) {
+        if (section == value) return;
+        section = value;
+        invalidate();
+    }
+
+    private void marker(Canvas canvas, int meters, String label, int color) {
+        var p = route.at(meters);
+        float x = screenX(p.lon()), y = screenY(p.lat());
+        paint.setColor(RideColors.BACKGROUND);
+        canvas.drawCircle(x, y, 10 * density, paint);
+        paint.setColor(color);
+        canvas.drawCircle(x, y, 8 * density, paint);
+        paint.setColor(RideColors.BACKGROUND);
+        paint.setTextSize(11 * density);
+        canvas.drawText(label, x - paint.measureText(label) / 2, y + 4 * density, paint);
+    }
     private double distance;
     private boolean follow;
     private boolean touched;
@@ -248,6 +267,10 @@ final class RouteMap extends View {
         canvas.drawCircle(finishX, finishY, 5 * density, paint);
         paint.setColor(RideColors.INK);
         canvas.drawCircle(finishX, finishY, 2 * density, paint);
+        if (section != null) {
+            marker(canvas, section.start(), "S", section.type().color);
+            marker(canvas, section.end(), "Z", RideColors.INK);
+        }
         if (comparisonPosition != null) {
             float comparisonX = screenX(comparisonPosition.lon());
             float comparisonY = screenY(comparisonPosition.lat());

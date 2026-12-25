@@ -62,6 +62,78 @@ public final class RideChecks {
             """);
         require(gap.length < 230 && gap.climb == 0 && gap.grade(gap.length / 2) == 0, "track segment gap");
         require(gap.climbs.isEmpty(), "track segment gap is not a climb");
+        require(Segments.suggest(upcoming).stream().anyMatch(s -> s.type() == Segments.Type.KOM),
+            "sustained climb becomes a KOM");
+        var plains = route("""
+            <gpx><rte>
+            <rtept lat="0" lon="0"><ele>100</ele></rtept>
+            <rtept lat=".1" lon="0"><ele>100</ele></rtept>
+            </rte></gpx>
+            """);
+        var sprints = Segments.suggest(plains);
+        var gates = Segments.markers(plains, sprints, 0, 520);
+        require(gates.stream().filter(Segments.Marker::gate).count() == 2 &&
+            gates.get(0).meters() == 50 && !gates.get(0).finish() && gates.get(0).remaining() == 200,
+            "3D approach signs stay on the loaded road");
+        require(gates.stream().allMatch(m -> m.meters() + m.remaining() ==
+            (m.finish() ? m.section().end() : m.section().start())) &&
+            gates.stream().noneMatch(m -> m.finish() && m.meters() <= 250),
+            "finish signs respect the timing line and segment length");
+        var shared = new Segments.Section(Segments.Type.KOM, "Pass", 500, 2200);
+        var consecutive = Segments.markers(plains, List.of(sprints.get(0), shared), 400, 1400);
+        require(consecutive.stream().filter(m -> m.meters() == 500).count() == 1 &&
+            consecutive.stream().noneMatch(m -> !m.finish()) &&
+            consecutive.stream().anyMatch(m -> m.meters() == 1200 && m.remaining() == 1000),
+            "shared gate, no conflicting approach signs, kilometre board on long climb");
+        require(Segments.markers(plains, sprints, 501, 1800).isEmpty(), "empty scenery between efforts");
+        var countdown = new Segments.Approach();
+        var upcomingSprint = new Segments.Section(Segments.Type.SPRINT, "Sprint", 1000, 1250);
+        require(countdown.secondsToStart(upcomingSprint, 900) < 0, "no ETA at rest");
+        countdown.advance(5, 0.2);
+        require(countdown.secondsToStart(upcomingSprint, 399) < 0
+            && countdown.secondsToStart(upcomingSprint, 400) == 120, "two-minute approach threshold");
+        countdown.advance(4, 0.2);
+        require(countdown.secondsToStart(upcomingSprint, 401) == 122, "smooth small changes without flicker");
+        countdown.advance(3, 10);
+        require(countdown.secondsToStart(upcomingSprint, 420) < 0, "hide after sustained slowdown");
+        countdown.advance(0, 0);
+        countdown.advance(8, 0.2);
+        require(countdown.secondsToStart(upcomingSprint, 999) == 1
+            && countdown.secondsToStart(upcomingSprint, 1000) < 0
+            && countdown.secondsToStart(null, 1300) < 0, "stop countdown at the line and after last segment");
+        require(sprints.size() == 3 && sprints.get(0).length() == 250 && sprints.get(0).start() == 250 &&
+            sprints.get(1).start() - sprints.get(0).start() >= 5000, "flat sprints with run-up and spacing");
+        require(Segments.suggest(route("<gpx><rte><rtept lat='0' lon='0'/><rtept lat='.1' lon='0'/></rte></gpx>")).isEmpty(),
+            "cannot infer flatness without height data");
+        var section = new Segments.Section(Segments.Type.TIME, "Test", 50, 150);
+        require(section.error(gap, List.of()) != null && section.error(plains, sprints) == null &&
+            section.error(plains, List.of(section)) != null, "reject gaps and overlapping sections");
+        RideRecording testRide = new RideRecording();
+        testRide.update(10000, 200, 100, 160, 110);
+        require(testRide.crossing(50, 11000, 110) == 5000 && testRide.crossing(105, 11000, 110) == 10500,
+            "live crossing interpolates recorded and pending distances");
+        testRide.update(12000, 200, 100, 160, 110);
+        var partial = testRide.finish(22000, 200);
+        var attempt = section.attempt(partial);
+        require(attempt.startTime() == 5000 && attempt.duration() == 12000 && attempt.ghost(5000) == 100
+            && attempt.ghost(14000) == 150 && attempt.gap(4000, 100) == -1000,
+            "segment clock, stationary samples, relative ghost and finish clamp");
+        var shortRide = new RideRecording();
+        shortRide.segments(List.of(section));
+        shortRide.update(200, 200, 48, 100, 120);
+        shortRide.update(400, 200, 52, 100, 120);
+        shortRide.update(600, 200, 149, 100, 120);
+        shortRide.update(800, 200, 151, 100, 120);
+        var shortAttempt = section.attempt(shortRide.finish(900, 155));
+        require(shortAttempt.startTime() == 300 && shortAttempt.duration() == 400,
+            "sub-second timing around boundaries survives saving");
+        var history = new Segments.History();
+        var sprintRide = new RideRecording().finish(18000, 200);
+        history.add(List.of(section), sprintRide);
+        history.add(List.of(section), partial);
+        history.add(List.of(section), new RideRecording().finish(10000, 149));
+        require(history.best.get(section).ride() == sprintRide && history.last.get(section).ride() == partial,
+            "best and latest segment ghosts ignore unfinished attempts");
         require(gap.climbTo(gap.length * 0.75) == 0, "partial ascent ignores elevation jumps between segments");
 
         Route rollingHills = route("""
@@ -286,7 +358,7 @@ public final class RideChecks {
         RideRecording.Result longResult = longRide.finish(20_000_000L, 100_000);
         require(longResult.samples().size() <= 4_097 && longResult.distanceAt(15_000_000L) == 75_000,
             "long ride stays bounded and can be replayed");
-        System.out.println("GPX, Anstiege, Fahrphysik, Fahrtvergleich, Pulsbereiche, Leistungszonen und BLE-Pakete geprüft.");
+        System.out.println("GPX, Anstiege, Segmente, Fahrphysik, Fahrtvergleich, Pulsbereiche, Leistungszonen und BLE-Pakete geprüft.");
     }
 
     private static Route route(String xml) throws Exception {

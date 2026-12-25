@@ -343,6 +343,13 @@ final class LocalRoadScene {
             track[index + 1] = terrain.height(center) + lift;
             track[index + 2] = center.z;
             track[index + 3] = match == null ? 0 : match.road.width;
+            double dx = ahead.x - back.x, dz = ahead.z - back.z;
+            double span = Math.hypot(dx, dz);
+            if (span > .01) {
+                XY right = new XY(-dz / span, dx / span);
+                double rise = terrain.height(offset(center, right, 1.5)) - terrain.height(offset(center, right, -1.5));
+                track[index + 4] = rise / 3;
+            }
             previous = match;
         }
         return track;

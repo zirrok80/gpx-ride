@@ -104,6 +104,15 @@ final class RideRecording {
     final HeartRateZones heartRateZones;
     private final long[] powerZoneTime;
     private long sampleInterval = 1_000;
+    private List<Segments.Section> sections = List.of();
+    private int nextBoundary;
+    private long previousTick;
+    private double previousMeters;
+
+    void segments(List<Segments.Section> value) {
+        sections = value;
+        nextBoundary = 0;
+    }
     private long powerTime, pulseTime;
     private double powerTotal, pulseTotal;
 
@@ -134,7 +143,25 @@ final class RideRecording {
             pulseTotal += pulse * (double) interval;
             pulseTime += interval;
         }
-        if (elapsed - samples.get(samples.size() - 1).elapsed() >= sampleInterval) {
+        // Keep both ticks around a crossing so the live clock and stored trace agree.
+        boolean crossed = false;
+        while (nextBoundary < sections.size() * 2) {
+            var section = sections.get(nextBoundary / 2);
+            int marker = nextBoundary % 2 == 0 ? section.start() : section.end();
+            if (marker > meters) break;
+            nextBoundary++;
+            crossed = true;
+        }
+        if (crossed) sample(previousTick, previousMeters);
+        if (crossed || elapsed - samples.get(samples.size() - 1).elapsed() >= sampleInterval) {
+            sample(elapsed, meters);
+        }
+        previousTick = elapsed;
+        previousMeters = meters;
+    }
+
+    private void sample(long elapsed, double meters) {
+        if (elapsed > samples.get(samples.size() - 1).elapsed()) {
             if (samples.size() >= MAX_SAMPLES) {
                 int kept = 1;
                 for (int i = 2; i < samples.size(); i += 2) samples.set(kept++, samples.get(i));
@@ -143,6 +170,13 @@ final class RideRecording {
             }
             samples.add(new Sample(elapsed, meters));
         }
+    }
+
+    long crossing(int marker, long elapsed, double meters) {
+        Sample last = samples.get(samples.size() - 1);
+        if (marker <= last.meters()) return Segments.timeAt(samples, marker);
+        if (marker > meters) return -1;
+        return last.elapsed() + Math.round((elapsed - last.elapsed()) * (marker - last.meters()) / (meters - last.meters()));
     }
 
     Integer averageWatts() {
