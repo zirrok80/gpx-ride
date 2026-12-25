@@ -25,8 +25,9 @@ import java.util.Map;
 /** Downloads raw map and elevation data and keeps a bounded on-device cache. */
 final class LocalRoadData {
     private static final String OVERPASS = "https://ovp.dresel.systems/api/interpreter?data=";
-    private static final String TERRAIN = "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/";
-    private static final int TILE_SIZE = 256;
+    private static final String TERRAIN = "https://tiles.mapterhorn.com/";
+    private static final int TILE_SIZE = 512;
+    private static final int TILE_LIMIT = 1024 * 1024;
     private static final long CACHE_LIMIT = 512L * 1024 * 1024;
 
     record Point(double lat, double lon) {}
@@ -115,10 +116,10 @@ final class LocalRoadData {
         int bottom = (int) Math.floor(pixelY(bounds.south) - 0.5) + 1;
         for (int x = left / TILE_SIZE; x <= right / TILE_SIZE; x++) {
             for (int y = top / TILE_SIZE; y <= bottom / TILE_SIZE; y++) {
-                File file = new File(cache, "height-" + zoom + "-" + x + "-" + y + ".png");
-                byte[] bytes = read(file, 512 * 1024);
+                File file = new File(cache, "mapterhorn-" + zoom + "-" + x + "-" + y + ".webp");
+                byte[] bytes = read(file, TILE_LIMIT);
                 boolean downloaded = bytes == null;
-                if (downloaded) bytes = download(TERRAIN + zoom + "/" + x + "/" + y + ".png", 512 * 1024);
+                if (downloaded) bytes = download(TERRAIN + zoom + "/" + x + "/" + y + ".webp", TILE_LIMIT);
                 var bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
                 if (bitmap == null) throw new IOException("Invalid elevation tile.");
                 try {
@@ -168,6 +169,7 @@ final class LocalRoadData {
             connection.setInstanceFollowRedirects(false);
             connection.setRequestProperty("User-Agent", "GPX Ride Android/0.1 (local cycle route scenery)");
             int status = connection.getResponseCode();
+            if (status == 404) throw new java.io.FileNotFoundException("Map source returned HTTP 404.");
             if (status != 200) throw new IOException("Map source returned HTTP " + status + ".");
             try (var stream = connection.getInputStream(); var bytes = new ByteArrayOutputStream()) {
                 byte[] buffer = new byte[8192];

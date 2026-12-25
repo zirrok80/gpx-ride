@@ -16,7 +16,9 @@ import static de.gpxride.LocalRoadMesh.Point;
 
 /** Builds only the scenery in view near a short, overlapping interval of an imported route. */
 final class LocalRoadScene {
-    private static final int CACHE_VERSION = 31;
+    private static final java.util.concurrent.locks.ReentrantLock BUILD =
+        new java.util.concurrent.locks.ReentrantLock(true);
+    static final int CACHE_VERSION = 33;
     private static final int TREE_LIMIT = 1350, TREE_SIDES = 10;
     private static final double SCENERY_MARGIN = 410, LOCAL_VIEW = 450, TERRAIN_STEP = 5.5, TREE_SPACING = 10;
     private static final double PAVED_LIFT = 0.19, UNPAVED_LIFT = 0.08;
@@ -40,7 +42,7 @@ final class LocalRoadScene {
     private static final double METERS_PER_DEGREE = 111_320, TEXTURE_REPEAT = 3.2, DISTANT_VIEW = 4_800;
     private static final double[] TERRAIN_RINGS = {35, 80, 145, 235, 350, 500, 700, 950, 1_250, 1_650, 2_150, 2_750, 3_500, 4_400, 5_300};
 
-    static final class UnmappedSection extends IOException {}
+    static final class LowStorage extends IOException {}
 
     record XY(double x, double z) {
         XY interpolate(XY b, double t) { return new XY(x + (b.x - x) * t, z + (b.z - z) * t); }
@@ -151,7 +153,7 @@ final class LocalRoadScene {
     private int windowsRemaining = 2400;
     private int tuftsRemaining = 1600;
 
-    static RoadView.Model generate(File cache, Route route, double start, double end) throws Exception {
+    static RoadView.Model generate(android.content.Context context, Route route, double start, double end) throws Exception {
         int count = 1 + (int) Math.ceil((end - start) / 2);
         var locations = new ArrayList<Route.Location>(count);
         var key = ByteBuffer.allocate(Integer.BYTES + count * 2 * Double.BYTES).putInt(CACHE_VERSION);
@@ -171,20 +173,51 @@ final class LocalRoadScene {
         if (box.right - box.left > 1600 || box.bottom - box.top > 1600 || Math.abs(projection.lat) > 80
                 || projection.lon(box.left) <= -180 || projection.lon(box.right) >= 180) return null;
 
-        Files.createDirectories(cache.toPath());
+        File cache = new File(context.getCacheDir(), "road-scenes");
+        File offline = new File(context.getFilesDir(), "road-scenes");
         byte[] hash = MessageDigest.getInstance("SHA-256").digest(key.array());
         var name = new StringBuilder("road-");
         for (int i = 0; i < 16; i++) {
             int value = Byte.toUnsignedInt(hash[i]);
             name.append(Character.forDigit(value >>> 4, 16)).append(Character.forDigit(value & 15, 16));
         }
-        File file = new File(cache, name + ".glb");
+        File file = new File(offline, name + ".glb");
         var saved = LocalRoadMesh.cachedScene(file, count * RoadView.Model.TRACK_STRIDE);
         if (saved == null) {
-            var scene = new LocalRoadScene(cache, projection, box, routeBounds.expand(75), points);
-            saved = new LocalRoadMesh.CachedScene(scene.alignTrack(points), scene.distantTerrain);
-            LocalRoadData.store(file, scene.mesh.glb(saved));
-            LocalRoadData.trim(cache, file);
+            // Playback can read completed sections while the job builds another one.
+            BUILD.lockInterruptibly();
+            try {
+                Files.createDirectories(offline.toPath());
+                Files.createDirectories(cache.toPath());
+                saved = LocalRoadMesh.cachedScene(file, count * RoadView.Model.TRACK_STRIDE);
+                File previous = new File(cache, file.getName());
+                if (saved == null && LocalRoadMesh.cachedScene(previous, count * RoadView.Model.TRACK_STRIDE) != null) {
+                    try {
+                        Files.move(previous.toPath(), file.toPath(), java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+                        saved = LocalRoadMesh.cachedScene(file, count * RoadView.Model.TRACK_STRIDE);
+                    } catch (java.nio.file.NoSuchFileException ignored) {
+                        // Android may reclaim the temporary cache during migration.
+                    }
+                }
+                if (saved == null) {
+                    if (offline.getUsableSpace() < 96L * 1024 * 1024) throw new LowStorage();
+                    // Dense cities can exceed the GLB limit. Keep the route and grid resolution intact.
+                    for (double margin : new double[]{SCENERY_MARGIN, 240, 100}) {
+                        try {
+                            var scene = new LocalRoadScene(cache, projection, routeBounds.expand(margin),
+                                routeBounds.expand(75), points);
+                            saved = new LocalRoadMesh.CachedScene(scene.alignTrack(points), scene.distantTerrain);
+                            LocalRoadData.store(file, scene.mesh.glb(saved));
+                            LocalRoadData.trim(cache, file);
+                            break;
+                        } catch (LocalRoadMesh.TooLarge oversized) {
+                            if (margin == 100) throw oversized;
+                        }
+                    }
+                }
+            } finally {
+                BUILD.unlock();
+            }
         }
         double viewDistance = saved.distantTerrain() ? DISTANT_VIEW : LOCAL_VIEW;
         return new RoadView.Model(null, file, projection.lat, projection.lon, start, end, saved.track(), viewDistance);
@@ -221,9 +254,28 @@ final class LocalRoadScene {
                 // Use the local shoreline when the wider island extract is unavailable.
             }
         }
-        long matching = samples.stream().filter(p -> nearRoad(p, 9)).count();
-        if (matching * 3 < samples.size() * 2L) throw new UnmappedSection();
-        data.loadElevation(bounds);
+        // Fill gaps in the OSM road network with the original GPX line.
+        List<RoadPoint> gap = new ArrayList<>();
+        RoadStyle trail = new RoadStyle(3, GRAVEL, 1, false, "");
+        for (int i = 0; i < samples.size(); i++) {
+            XY sample = samples.get(i);
+            if (!nearRoad(sample, 9)) {
+                if (gap.isEmpty() && i > 0) gap.add(new RoadPoint(samples.get(i - 1), false));
+                gap.add(new RoadPoint(sample, false));
+            } else if (!gap.isEmpty()) {
+                gap.add(new RoadPoint(sample, false));
+                addRoad(gap, trail);
+                gap.clear();
+            }
+        }
+        if (!gap.isEmpty()) addRoad(gap, trail);
+        // Zoom 13+ exists only in regions with high-resolution terrain coverage.
+        try {
+            data.loadElevation(bounds);
+        } catch (java.io.FileNotFoundException missing) {
+            data = new LocalRoadData(cache, 12);
+            data.loadElevation(bounds);
+        }
         terrain = new Terrain(data, projection, box, TERRAIN_STEP);
         ground();
         for (var building : buildings) building(building);
@@ -631,7 +683,7 @@ final class LocalRoadScene {
         Box outer = box.expand(TERRAIN_RINGS[TERRAIN_RINGS.length - 1] + 30);
         var bounds = bounds(outer);
         if (bounds.west() <= -180 || bounds.east() >= 180) return false;
-        var distant = new LocalRoadData(cache, 11);
+        var distant = new LocalRoadData(cache, 10);
         try {
             distant.loadElevation(bounds);
         } catch (IOException e) {

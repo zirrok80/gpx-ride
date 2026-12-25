@@ -6,7 +6,6 @@ import android.os.Looper;
 import android.os.SystemClock;
 import android.util.Log;
 
-import java.io.File;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
@@ -22,7 +21,7 @@ final class GeneratedRoadScenes {
     private static final double PREFETCH_METERS = 180;
     private static final long RETRY_MS = 30_000;
 
-    private final File cache;
+    private final Context context;
     private final Consumer<RoadView.Model> onChange;
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private final Handler ui = new Handler(Looper.getMainLooper());
@@ -37,7 +36,7 @@ final class GeneratedRoadScenes {
     private final Runnable retry = () -> progress(distance);
 
     GeneratedRoadScenes(Context context, Consumer<RoadView.Model> onChange) {
-        cache = new File(context.getCacheDir(), "road-scenes");
+        this.context = context.getApplicationContext();
         this.onChange = onChange;
     }
 
@@ -58,7 +57,7 @@ final class GeneratedRoadScenes {
     void progress(double meters) {
         if (route == null) return;
         distance = meters;
-        int last = Math.max(0, (int) Math.ceil(route.length / SECTION_METERS) - 1);
+        int last = sections(route.length) - 1;
         int current = Math.min(last, (int) (meters / SECTION_METERS));
         RoadView.Model candidate = models.get(current);
         if (candidate == null && selected != null && selected.covers(meters)) {
@@ -85,17 +84,23 @@ final class GeneratedRoadScenes {
             && SystemClock.elapsedRealtime() >= retryAt.getOrDefault(index, 0L);
     }
 
-    private void request(int index) {
+    static int sections(double length) {
+        return Math.max(1, (int) Math.ceil(length / SECTION_METERS));
+    }
+
+    static RoadView.Model section(Context context, Route route, int index) throws Exception {
         double start = Math.max(0, index * SECTION_METERS - OVERLAP_METERS);
         double end = Math.min(route.length, (index + 1) * SECTION_METERS + OVERLAP_METERS);
+        return LocalRoadScene.generate(context, route, start, end);
+    }
+
+    private void request(int index) {
         Route requestedRoute = route;
         int requestedGeneration = generation;
         pending = worker.submit(() -> {
             try {
-                RoadView.Model result = LocalRoadScene.generate(cache, requestedRoute, start, end);
+                RoadView.Model result = section(context, requestedRoute, index);
                 ui.post(() -> complete(requestedGeneration, index, result, false));
-            } catch (LocalRoadScene.UnmappedSection e) {
-                ui.post(() -> complete(requestedGeneration, index, null, false));
             } catch (Exception e) {
                 if (!Thread.currentThread().isInterrupted()) Log.w("GPXRide", "Local 3D section unavailable", e);
                 ui.post(() -> complete(requestedGeneration, index, null, true));

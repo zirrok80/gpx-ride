@@ -23,6 +23,7 @@ final class LocalRoadMesh {
     private static final int JSON_CHUNK = 0x4e4f534a;
     private static final int BINARY_CHUNK = 0x004e4942;
     private static final int STRIDE = 9;
+    static final class TooLarge extends IllegalStateException {}
     private static final int MAX_BYTES = 16 * 1024 * 1024;
     private static final int MAX_GEOMETRY_WORDS = (MAX_BYTES - 320 * 1024) / Integer.BYTES;
 
@@ -100,7 +101,7 @@ final class LocalRoadMesh {
 
     private void checkSize(int additionalWords) {
         if (additionalWords > remainingWords()) {
-            throw new IllegalStateException("Local road mesh is too large.");
+            throw new TooLarge();
         }
     }
 
@@ -194,7 +195,7 @@ final class LocalRoadMesh {
         byte[] json = header.getBytes(StandardCharsets.UTF_8);
         int jsonBytes = (json.length + 3) & ~3;
         int bytes = 28 + jsonBytes + binaryBytes;
-        if (bytes > MAX_BYTES) throw new IOException("Local road mesh is too large.");
+        if (bytes > MAX_BYTES) throw new TooLarge();
         var glb = ByteBuffer.allocate(bytes).order(ByteOrder.LITTLE_ENDIAN);
         glb.putInt(GLB).putInt(2).putInt(bytes).putInt(jsonBytes).putInt(JSON_CHUNK).put(json);
         while (glb.position() < 20 + jsonBytes) glb.put((byte) ' ');

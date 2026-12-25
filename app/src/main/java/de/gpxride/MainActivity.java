@@ -134,7 +134,7 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
     private Drawable mapIcon;
     private View windBadge, windArrow;
     private LinearLayout rideActions;
-    private TextView windText, windCredit, terrainCredit;
+    private TextView windText, windCredit, osmCredit;
     private TextView title, summary, positionLabel, routeMetrics, notice, profileInfo, climbInfo;
     private TextView resultSubtitle;
     private Button settingsButton;
@@ -219,6 +219,8 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         mass = prefs.getFloat("mass", (float) RidePhysics.DEFAULT_MASS);
         bluetooth = new BikeBluetooth(this, this);
         library = new RouteLibrary(this, riderId);
+        OfflineRoadJob.schedule(this, null);
+        OfflineRoadJob.status(this).registerOnSharedPreferenceChangeListener(offlineListener);
         demoAvailable = hasDemoAsset();
         dummyMode = getPackageName().equals("de.gpxride.dummy");
         setupScreen();
@@ -511,10 +513,7 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         mapCredits = credits;
         windCredit = mapCredit("Open-Meteo", "https://open-meteo.com/en/license");
         credits.addView(windCredit);
-        terrainCredit = mapCredit("Höhendaten", "https://github.com/tilezen/joerd/blob/master/docs/attribution.md");
-        terrainCredit.setVisibility(View.GONE);
-        credits.addView(terrainCredit, start(-2, -2, 4));
-        View osmCredit = mapCredit("© OpenStreetMap-Mitwirkende", "https://www.openstreetmap.org/copyright");
+        osmCredit = osmAttribution();
         credits.addView(osmCredit, start(-2, -2, 4));
         FrameLayout.LayoutParams creditSize = new FrameLayout.LayoutParams(-2, -2, Gravity.END | Gravity.BOTTOM);
         creditSize.setMargins(0, 0, dp(5), dp(5));
@@ -584,6 +583,10 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         mapEmpty = button("GPX öffnen", true, v -> chooseGpx());
         surface.addView(mapEmpty, new FrameLayout.LayoutParams(dp(144), dp(46), Gravity.CENTER));
         mapColumn.addView(surface, new LinearLayout.LayoutParams(-1, 0, 1));
+    }
+
+    private TextView osmAttribution() {
+        return mapCredit("© OpenStreetMap-Mitwirkende", "https://www.openstreetmap.org/copyright");
     }
 
     private TextView mapCredit(String label, String url) {
@@ -739,7 +742,9 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
             if (!"content".equals(uri.getScheme())) throw new IOException("Unsupported GPX file source.");
             try (InputStream source = getContentResolver().openInputStream(uri)) {
                 if (source == null) throw new IOException("Datei nicht verfügbar.");
-                return library.importGpx(source, fileName(uri));
+                var imported = library.importGpx(source, fileName(uri));
+                OfflineRoadJob.schedule(this, imported.id());
+                return imported;
             }
         }, fallback);
     }
@@ -961,6 +966,12 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         });
     }
 
+    private final SharedPreferences.OnSharedPreferenceChangeListener offlineListener = (preferences, id) -> {
+        if (libraryRows == null || id == null) return;
+        TextView label = libraryRows.findViewWithTag(id);
+        if (label != null) label.setText(preferences.getString(id, ""));
+    };
+
     private void showLibraryEntries(List<RouteLibrary.Entry> entries) {
         libraryRows.removeAllViews();
         if (entries.isEmpty()) {
@@ -1000,6 +1011,10 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
             if (entry.elevation() && entry.preview() != null) {
                 details.addView(new RoutePreview(this, entry.preview(), true), top(-1, dp(24), 6));
             }
+            TextView offline = text(OfflineRoadJob.status(this).getString(entry.id(),
+                "3D offline · 0/" + GeneratedRoadScenes.sections(entry.meters())), 12, DIM, false);
+            offline.setTag(entry.id());
+            details.addView(offline, top(-1, -2, 5));
             if (entry.lastRidden() > 0) {
                 String date = rideDate.format(new Date(entry.lastRidden()));
                 details.addView(text("Zuletzt am " + date, 12, DIM, false), top(-1, -2, 5));
@@ -1334,6 +1349,16 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         if (demoAvailable) {
             settingsDemo = option(app, RideIcon.ROUTE, "Demo-Strecke laden", null, v -> openDemo());
         }
+        addSource(content, osmAttribution());
+        addSource(content, mapCredit("3D-Gelände · Mapterhorn und Datenquellen", "https://mapterhorn.com/attribution/"));
+    }
+
+    private void addSource(LinearLayout content, TextView sources) {
+        sources.setTextSize(13);
+        sources.setTextColor(DIM);
+        sources.setBackground(null);
+        sources.setGravity(Gravity.CENTER);
+        content.addView(sources, top(-1, dp(48), 8));
     }
 
     private ScrollView subpageScroll(LinearLayout page) {
@@ -2483,7 +2508,7 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         roadMode = road.show(roadMode);
         boolean showingModel = roadMode && road.ready();
         positionRideControls(showingModel);
-        terrainCredit.setVisibility(showingModel && !road.preparedRoute() ? View.VISIBLE : View.GONE);
+        osmCredit.setVisibility(showingModel ? View.GONE : View.VISIBLE);
         map.setVisibility(showingModel ? View.GONE : View.VISIBLE);
         mapControls.setVisibility(route != null && !showingModel ? View.VISIBLE : View.GONE);
         viewMode.setVisibility(road.available() || roadMode ? View.VISIBLE : View.GONE);
@@ -3256,6 +3281,7 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
     }
 
     @Override protected void onDestroy() {
+        OfflineRoadJob.status(this).unregisterOnSharedPreferenceChangeListener(offlineListener);
         pauseRide();
         segmentSounds.close();
         ++loadGeneration;
