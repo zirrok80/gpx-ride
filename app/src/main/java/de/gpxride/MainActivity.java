@@ -323,17 +323,19 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
     private SegmentSounds segmentSounds;
     private SegmentCelebration celebration;
     private Segments.Cues cues = new Segments.Cues();
+    private boolean rideUiVisible;
     private final Segments.Cues.Listener segmentEvents = new Segments.Cues.Listener() {
-        @Override public void beep() { segmentSounds.beep(); }
+        @Override public void beep() { if (rideUiVisible) segmentSounds.beep(); }
         @Override public void approaching() {
             celebration.dismiss();
             segmentSounds.stopReward();
         }
         @Override public void start() {
             approaching();
-            segmentSounds.start();
+            if (rideUiVisible) segmentSounds.start();
         }
         @Override public void finish(Segments.Section s, Segments.Section next) {
+            if (!rideUiVisible) return;
             segmentSounds.finish();
             long end = rideRecording.crossing(s.end(), elapsedMs, distance);
             long begin = rideRecording.crossing(s.start(), elapsedMs, distance);
@@ -2147,6 +2149,16 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
             refreshControls();
             return;
         }
+        var service = new Intent(this, ActiveRideService.class)
+            .putExtra(ActiveRideService.SIMULATED, demoRide);
+        try {
+            startService(service);
+        } catch (IllegalStateException | SecurityException error) {
+            if (!demoRide) bluetooth.pause();
+            feedback = "Fahrtdienst konnte nicht gestartet werden.";
+            refreshControls();
+            return;
+        }
         if (elapsedMs == 0) {
             rideRecording = new RideRecording(powerZones, heartRateZones);
             rideRecording.segments(sections);
@@ -2196,7 +2208,7 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
                 finishRide();
                 return;
             }
-            refreshData();
+            if (rideUiVisible) refreshData();
             ui.postDelayed(this, 200);
         }
     };
@@ -2204,6 +2216,7 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
     private void pauseRide() {
         if (!running) return;
         running = false;
+        stopService(new Intent(this, ActiveRideService.class));
         ui.removeCallbacks(tick);
         rideRecording.breakPowerInterval();
         if (!demoRide) bluetooth.pause();
@@ -2242,7 +2255,7 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         feedback = distance >= route.length ? "Ziel erreicht" : "Fahrt beendet";
         refreshControls();
         refreshData();
-        showRideDecision(false, null);
+        if (rideUiVisible) showRideDecision(false, null);
     }
 
     private boolean savedCompleteRide() {
@@ -3224,13 +3237,16 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
 
     @Override protected void onStart() {
         super.onStart();
+        rideUiVisible = true;
         requestWind();
+        refreshData();
+        if (finishedRide != null && !rideSaved && rideDecision == null) showRideDecision(false, null);
     }
 
     @Override protected void onStop() {
+        rideUiVisible = false;
         celebration.dismiss();
         segmentSounds.silence();
-        pauseRide();
         super.onStop();
     }
 
@@ -3240,6 +3256,7 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
     }
 
     @Override protected void onDestroy() {
+        pauseRide();
         segmentSounds.close();
         ++loadGeneration;
         startActionPulse.cancel();

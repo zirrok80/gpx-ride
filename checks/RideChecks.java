@@ -86,6 +86,15 @@ public final class RideChecks {
             consecutive.stream().anyMatch(m -> m.meters() == 1200 && m.remaining() == 1000),
             "shared gate, no conflicting approach signs, kilometre board on long climb");
         require(Segments.markers(plains, sprints, 501, 1800).isEmpty(), "empty scenery between efforts");
+        var routeFinish = Segments.markers(flat, List.of(), 0, flat.length);
+        require(routeFinish.size() == 1 && routeFinish.get(0).routeFinish() &&
+            routeFinish.get(0).gate() && routeFinish.get(0).meters() == flat.length,
+            "a route without timed segments has a finish gate at the exact endpoint");
+        require(Segments.markers(flat, List.of(), 0, flat.length - 1).isEmpty(),
+            "a model before the endpoint has no route finish");
+        var finalSprint = new Segments.Section(Segments.Type.SPRINT, "Sprint", 30, (int) flat.length);
+        require(Segments.markers(flat, List.of(finalSprint), 0, flat.length).stream()
+            .filter(m -> m.gate() && m.finish()).count() == 1, "one gate when the segment and route finish coincide");
         var countdown = new Segments.Approach();
         var upcomingSprint = new Segments.Section(Segments.Type.SPRINT, "Sprint", 1000, 1250);
         require(countdown.secondsToStart(upcomingSprint, 900) < 0, "no ETA at rest");

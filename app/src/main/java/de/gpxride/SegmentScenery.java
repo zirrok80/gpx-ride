@@ -89,7 +89,7 @@ final class SegmentScenery {
 
     private void place(Marker m) {
         frame(m.meters());
-        accent = Paint.rgb(m.section().type().color);
+        accent = m.routeFinish() ? WHITE : Paint.rgb(m.section().type().color);
         if (m.gate()) gate(m);
         else {
             double x = half + 0.62;
@@ -134,7 +134,7 @@ final class SegmentScenery {
         }
         for (int d : new int[]{6, 12, 18, 24}) {
             double at = m.meters() - d;
-            if (!track.model().covers(at) || (m.finish() && at <= m.section().start() + 2)
+            if (!track.model().covers(at) || (m.finish() && !m.routeFinish() && at <= m.section().start() + 2)
                     || track.route().at(at).segment() != track.route().at(m.meters()).segment()) continue;
             frame(at);
             for (int side : new int[]{-1, 1}) {
@@ -196,8 +196,8 @@ final class SegmentScenery {
         canvas.translate(left, top);
         canvas.clipRect(0, 0, width, ROW);
         var s = m.section();
-        int color = s.type().color;
-        String kind = s.type().label.toUpperCase(Locale.GERMANY);
+        int color = m.routeFinish() ? 0xffffffff : s.type().color;
+        String kind = m.routeFinish() ? "" : s.type().label.toUpperCase(Locale.GERMANY);
         if (m.gate()) {
             for (int side : new int[]{0, TILE - 64}) {
                 ink.setColor(color);
@@ -216,12 +216,16 @@ final class SegmentScenery {
                     }
                 }
             }
-            String info = s.length() + " m";
-            if (s.type() == Segments.Type.KOM && track.route().hasElevation) {
-                info += String.format(Locale.GERMANY, "   /   %.1f %%", track.route().gradeBetween(s.start(), s.end()));
+            if (m.routeFinish()) {
+                text("ZIEL", 256, 90, 72, 356, 0xffffffff);
+            } else {
+                String info = s.length() + " m";
+                if (s.type() == Segments.Type.KOM && track.route().hasElevation) {
+                    info += String.format(Locale.GERMANY, "   /   %.1f %%", track.route().gradeBetween(s.start(), s.end()));
+                }
+                text(kind + (m.finish() ? "   ZIEL" : "   START"), 256, 58, 52, 356, 0xffffffff);
+                text(s.name() + "   /   " + info, 256, 104, 34, 354, color);
             }
-            text(kind + (m.finish() ? "   ZIEL" : "   START"), 256, 58, 52, 356, 0xffffffff);
-            text(s.name() + "   /   " + info, 256, 104, 34, 354, color);
         } else {
             ink.setColor(color);
             canvas.drawRect(0, 0, width, 45, ink);

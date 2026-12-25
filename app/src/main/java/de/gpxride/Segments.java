@@ -107,7 +107,8 @@ final class Segments {
         }
     }
 
-    record Marker(Section section, int meters, boolean finish, int remaining) {
+    record Marker(Section section, double meters, boolean finish, int remaining) {
+        boolean routeFinish() { return section == null; }
         boolean gate() { return remaining == 0; }
     }
 
@@ -137,6 +138,10 @@ final class Segments {
                 }
             }
             previousEnd = s.end();
+        }
+        if (route.length >= from && route.length <= to) {
+            result.removeIf(m -> m.gate() && m.finish() && Math.abs(route.length - m.meters()) < 1);
+            result.add(new Marker(null, route.length, true, 0));
         }
         return result;
     }
