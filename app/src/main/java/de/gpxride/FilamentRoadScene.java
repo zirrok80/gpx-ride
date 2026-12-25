@@ -426,7 +426,8 @@ final class FilamentRoadScene implements RoadView.Scene, UiHelper.RendererCallba
         view.setViewport(new Viewport(0, 0, width, height));
         aspectRatio = (double) width / height;
         updateCameraProjection();
-        hideUntilFrame();
+        // Keep the last frame visible while redrawing the same surface at its new size.
+        renderedMeters = Double.NaN;
     }
 
     private void updateCameraProjection() {

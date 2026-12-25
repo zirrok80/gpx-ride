@@ -20,7 +20,10 @@ Die Java-Dateien liegen unter [app/src/main/java/de/gpxride](app/src/main/java/d
 - Für importierte GPX-Dateien plant `GeneratedRoadScenes.java` überlappende Abschnitte im Hintergrund. `LocalRoadData.java` lädt europäische OSM-Auszüge und Mapterhorn-Höhenkacheln (WebP, 512 Pixel, Zoom 14, ersatzweise 12, Fernbereich 10) und verwaltet den Android-Cache. `LocalRoadScene.java` baut die Geometrie in Metern, `LocalRoadMesh.java` schreibt sie als GLB für Filament. `OfflineRoadJob.java` bereitet alle Abschnitte importierter Touren vor. Fertige GLBs liegen dauerhaft unter `files/road-scenes`, temporäre Quelldaten unter `cache/road-scenes`. Der Datenabruf, Modellbau und Cache gehören zum Trainer-Build und zum Dummy. Solange kein Modell zur Position vorliegt, läuft die Fahrt auf der Karte weiter.
 - `RideRecording.java` zeichnet Fahrtdaten auf. `RouteLibrary.java` verwaltet GPX-Dateien und Fahrten lokal. Bei Änderungen am SQLite-Schema alte Fahrten per Migration weiter unterstützen. Leistungs- und Pulsdiagramme verwenden gespeicherte Messzeiten und die beim Fahrtstart gültigen Zonen. Alte Fahrten können nur den Durchschnittspuls enthalten.
 
-## Stand vom 11.12.2026
+## Stand vom 25.12.2026
+
+- Das Handy-Release **0.1.11** ergänzt den optionalen 3D-Vollbildmodus im Querformat, einen neuen Segmentstartton und die Offline-Vorbereitung importierter 3D-Strecken. Die Vollbildauswahl wird je Fahrer gespeichert.
+- Mit **0.1.10** kamen Zielbögen und Fahrten im Hintergrund.
 
 - Das Handy-Release **0.1.9** zeigt texturierte Fahrbahnen, abwechslungsreichere Vegetation und bei verfügbaren Höhenkacheln Fernterrain bis knapp fünf Kilometer. Der bisherige Detailgrad **Detailreich** gilt für alle importierten Strecken.
 - Das Handy-Release **0.1.8** zeigt die Live-Leistung als gleitenden Drei-Sekunden-Mittelwert und hält die 3D-Ansicht beim Abschnittswechsel sichtbar. Über das Kartensymbol kehrst du zur Karte zurück.

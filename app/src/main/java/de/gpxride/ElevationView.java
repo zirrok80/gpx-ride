@@ -15,6 +15,14 @@ final class ElevationView extends View {
     private static final double STEEP_GRADE = 10;
     private static final int[] GRADE_COLORS = {RideColors.ACCENT, 0xfff4cc4e, 0xffff676c};
 
+    private static int gradeBand(double grade) {
+        return grade >= STEEP_GRADE ? 2 : grade >= MODERATE_GRADE ? 1 : 0;
+    }
+
+    static int gradeColor(double grade) {
+        return GRADE_COLORS[gradeBand(grade)];
+    }
+
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path[] lines = {new Path(), new Path(), new Path()};
     private final Path[] fills = {new Path(), new Path(), new Path()};
@@ -217,7 +225,7 @@ final class ElevationView extends View {
             double start = from + step * (i - 1);
             // Use the display interval when it is wider than the usual 35 m grade window.
             double grade = step > 35 ? route.gradeBetween(start, start + step) : route.grade(start + step / 2);
-            int band = grade >= STEEP_GRADE ? 2 : grade >= MODERATE_GRADE ? 1 : 0;
+            int band = gradeBand(grade);
             if (band != previousBand) {
                 if (previousBand >= 0) closeFill(fills[previousBand], bandStart, previousX, bottom);
                 lines[band].moveTo(previousX, previousY);

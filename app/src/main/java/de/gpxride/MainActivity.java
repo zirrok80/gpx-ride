@@ -130,7 +130,16 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
     private ElevationView elevation;
     private PowerZoneBar powerZoneBar;
     private View mapReadout, mapControls, mapCredits, mapEmpty;
-    private Button viewMode;
+    private static final int HUD_BACKGROUND = 0xa01c2229;
+    private Button viewMode, expand;
+    private LinearLayout toolbar, hud, hudFooter;
+    private FrameLayout overlays;
+    private TextView hudNotice;
+    private boolean fullscreen;
+    private OnBackInvokedCallback fullscreenBack;
+    private ElevationView hudProfile;
+    private TextView hudGrade, hudPosition, hudRemaining, hudElevation;
+    private final java.util.Map<TextView, TextView> hudValues = new java.util.HashMap<>();
     private Drawable mapIcon;
     private View windBadge, windArrow;
     private LinearLayout rideActions;
@@ -239,14 +248,20 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         root.setOnApplyWindowInsetsListener((view, insets) -> {
             var bars = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
             int bottom = Math.max(bars.bottom, insets.getInsets(WindowInsets.Type.ime()).bottom);
-            view.setPadding(bars.left, bars.top + dp(10), bars.right, bottom + dp(10));
+            if (fullscreen) {
+                view.setPadding(0, 0, 0, 0);
+                overlays.setPadding(bars.left, bars.top, bars.right, bottom);
+            } else {
+                view.setPadding(bars.left, bars.top + dp(10), bars.right, bottom + dp(10));
+                if (overlays != null) overlays.setPadding(0, 0, 0, 0);
+            }
             return insets;
         });
         setContentView(root);
         ridePage = column();
         root.addView(ridePage, new FrameLayout.LayoutParams(-1, -1));
 
-        LinearLayout toolbar = row();
+        toolbar = row();
         toolbar.setGravity(Gravity.CENTER_VERTICAL);
         ridePage.addView(toolbar, top(-1, dp(48), 0));
         LinearLayout routeName = column();
@@ -281,6 +296,7 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         createMap();
         createSegments();
         createData();
+        createHud();
         createSettings();
         root.addView(settingsPage, new FrameLayout.LayoutParams(-1, -1));
         createProfileSettings();
@@ -394,6 +410,7 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         celebration.dismiss();
         sections = value;
         elevation.segments(value);
+        hudProfile.segments(value);
         road.segments(value);
         segmentHistory = new Segments.History();
         int request = ++historyGeneration;
@@ -472,6 +489,8 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         });
         surface.addView(road, new FrameLayout.LayoutParams(-1, -1));
 
+        overlays = new FrameLayout(this);
+        surface.addView(overlays, new FrameLayout.LayoutParams(-1, -1));
         LinearLayout readout = column();
         mapReadout = readout;
         readout.setBackground(shape(0xf01b1e22, 10, 0));
@@ -484,7 +503,7 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         labelSize.topMargin = dp(10);
         labelSize.setMarginStart(dp(10));
         labelSize.setMarginEnd(dp(84));
-        surface.addView(readout, labelSize);
+        overlays.addView(readout, labelSize);
 
         LinearLayout viewControls = column();
         viewControls.setGravity(Gravity.END);
@@ -495,7 +514,15 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         });
         mapIcon = foldedMapIcon();
         viewMode.setForegroundGravity(Gravity.CENTER);
-        viewControls.addView(viewMode, top(dp(44), dp(44), 0));
+        LinearLayout modes = row();
+        modes.setBaselineAligned(false);
+        expand = mapButton("", "Vollbild", v -> toggleFullscreen());
+        expand.setForegroundGravity(Gravity.CENTER);
+        var expandSize = new LinearLayout.LayoutParams(dp(44), dp(44));
+        expandSize.setMarginEnd(dp(4));
+        modes.addView(expand, expandSize);
+        modes.addView(viewMode, new LinearLayout.LayoutParams(dp(44), dp(44)));
+        viewControls.addView(modes, top(-2, -2, 0));
         LinearLayout mapButtons = column();
         mapControls = mapButtons;
         mapButtons.addView(mapButton("+", "Karte vergrößern", v -> map.zoomBy(1)), top(dp(44), dp(44), 0));
@@ -507,7 +534,7 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         viewControls.addView(mapButtons, top(-2, -2, 4));
         FrameLayout.LayoutParams mapButtonsSize = new FrameLayout.LayoutParams(-2, -2, Gravity.END | Gravity.TOP);
         mapButtonsSize.setMargins(0, dp(10), dp(10), 0);
-        surface.addView(viewControls, mapButtonsSize);
+        overlays.addView(viewControls, mapButtonsSize);
 
         LinearLayout credits = row();
         mapCredits = credits;
@@ -517,7 +544,7 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         credits.addView(osmCredit, start(-2, -2, 4));
         FrameLayout.LayoutParams creditSize = new FrameLayout.LayoutParams(-2, -2, Gravity.END | Gravity.BOTTOM);
         creditSize.setMargins(0, 0, dp(5), dp(5));
-        surface.addView(credits, creditSize);
+        overlays.addView(credits, creditSize);
 
         LinearLayout wind = row();
         windBadge = wind;
@@ -542,7 +569,7 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         FrameLayout.LayoutParams windSize = new FrameLayout.LayoutParams(-2, -2, Gravity.END | Gravity.BOTTOM);
         windSize.setMarginEnd(dp(10));
         windSize.bottomMargin = dp(28);
-        surface.addView(wind, windSize);
+        overlays.addView(wind, windSize);
 
         mainAction = mapButton("", "Fahrt starten", v -> {
             v.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY);
@@ -576,12 +603,12 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         FrameLayout.LayoutParams actionSize = new FrameLayout.LayoutParams(-2, -2, Gravity.START | Gravity.BOTTOM);
         actionSize.setMarginStart(dp(10));
         actionSize.bottomMargin = dp(28);
-        surface.addView(rideActions, actionSize);
+        overlays.addView(rideActions, actionSize);
         surface.addOnLayoutChangeListener((v, l, t, r, b, oldL, oldT, oldR, oldB) ->
             positionRideControls(roadMode && road.ready()));
 
         mapEmpty = button("GPX öffnen", true, v -> chooseGpx());
-        surface.addView(mapEmpty, new FrameLayout.LayoutParams(dp(144), dp(46), Gravity.CENTER));
+        overlays.addView(mapEmpty, new FrameLayout.LayoutParams(dp(144), dp(46), Gravity.CENTER));
         mapColumn.addView(surface, new LinearLayout.LayoutParams(-1, 0, 1));
     }
 
@@ -675,9 +702,7 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         profileZoom.setContentDescription("Nächsten Kilometer anzeigen");
         profileHeader.addView(profileZoom, start(dp(63), dp(36), 8));
         profile.addView(profileHeader);
-        elevation = new ElevationView(this);
-        elevation.startPins(section -> new SegmentEditor(this, route, List.of(section), segmentHistory, null)
-            .showDetails());
+        elevation = createRideProfile();
         profile.addView(elevation, top(-1, dp(56), 0));
         climbInfo = text("", 12, INK, true);
         climbInfo.setVisibility(View.GONE);
@@ -697,6 +722,179 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         notice.setMinHeight(dp(24));
         notice.setGravity(Gravity.CENTER_VERTICAL);
         dataColumn.addView(notice, top(-1, -2, 4));
+    }
+
+    private ElevationView createRideProfile() {
+        ElevationView profile = new ElevationView(this);
+        profile.startPins(section -> new SegmentEditor(this, route, List.of(section), segmentHistory, null)
+            .showDetails());
+        return profile;
+    }
+
+    private void createHud() {
+        hud = row();
+        hud.setBaselineAligned(false);
+        hud.setVisibility(View.GONE);
+        addHudMetric(powerValue, "Watt", 24);
+        addHudMetric(heartRateValue, "Puls", 21);
+        addHudMetric(cadenceValue, "rpm", 19);
+        addHudMetric(speedValue, "km/h", 24);
+        hudGrade = addHudMetric(null, "Steigung", 19);
+        addHudMetric(gearValue, "Gang", 19);
+        addHudMetric(averagePowerValue, "Ø Watt", 19);
+        addHudMetric(energyValue, "kJ", 19);
+        var bounds = new FrameLayout.LayoutParams(-1, dp(48), Gravity.TOP);
+        bounds.setMargins(dp(6), dp(8), dp(110), 0);
+        overlays.addView(hud, bounds);
+
+        hudFooter = row();
+        hudFooter.setVisibility(View.GONE);
+        hudFooter.setGravity(Gravity.CENTER_VERTICAL);
+        hudFooter.setBackground(shape(HUD_BACKGROUND, 12, 0));
+        hudFooter.setPadding(dp(12), 0, dp(12), 0);
+        hudPosition = text("", 14, INK, true);
+        hudFooter.addView(hudPosition);
+        hudProfile = createRideProfile();
+        var graph = new LinearLayout.LayoutParams(0, -1, 1);
+        graph.setMargins(dp(10), 0, dp(10), 0);
+        hudFooter.addView(hudProfile, graph);
+        hudElevation = text("", 13, INK, false);
+        hudRemaining = text("", 14, INK, true);
+        hudFooter.addView(hudElevation);
+        hudFooter.addView(hudRemaining, start(-2, -2, 12));
+        var footerBounds = new FrameLayout.LayoutParams(-1, dp(50), Gravity.BOTTOM);
+        footerBounds.setMargins(dp(10), 0, dp(10), dp(8));
+        overlays.addView(hudFooter, footerBounds);
+        hudNotice = text("", 13, AMBER, true);
+        hudNotice.setBackground(shape(0xdd101419, 10, 0));
+        hudNotice.setPadding(dp(10), dp(6), dp(10), dp(6));
+        hudNotice.setVisibility(View.GONE);
+        overlays.addView(hudNotice, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
+        expand.setForeground(fullscreenIcon(false));
+    }
+
+    private TextView addHudMetric(TextView source, String label, int size) {
+        LinearLayout cell = column();
+        cell.setGravity(Gravity.CENTER);
+        cell.setBackground(shape(HUD_BACKGROUND, 10, 0));
+        TextView value = text("", size, INK, true);
+        value.setGravity(Gravity.CENTER);
+        value.setMaxLines(1);
+        value.setAutoSizeTextTypeUniformWithConfiguration(11, size, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
+        cell.addView(value, new LinearLayout.LayoutParams(-1, dp(29)));
+        TextView caption = text(label, 11, 0xffe1e6eb, false);
+        caption.setSingleLine();
+        caption.setGravity(Gravity.CENTER);
+        cell.addView(caption, top(-2, -2, 0));
+        if (source != null) hudValues.put(source, value);
+        if (source == speedValue || source == averagePowerValue) {
+            addSwapHint(caption, 0xffbcc7d2);
+            boolean pace = source == speedValue;
+            hudValues.put(pace ? speedCaption : averagePowerCaption, caption);
+            cell.setOnClickListener(v -> {
+                if (pace) cycleSpeedInfo();
+                else toggleAveragePowerUnit();
+            });
+        }
+        var params = new LinearLayout.LayoutParams(0, -1, size == 24 ? 1.18f : 1);
+        params.setMarginStart(dp(4));
+        hud.addView(cell, params);
+        return value;
+    }
+
+    private void mirrorMetric(TextView source, TextView target) {
+        if (!source.getText().equals(target.getText())) {
+            if (source == gearValue && target.length() > 0) {
+                target.setScaleX(1.35f);
+                target.setScaleY(1.35f);
+                target.animate().scaleX(1).scaleY(1).setDuration(450).start();
+            }
+            target.setText(source.getText());
+        }
+        if (source == speedCaption || source == averagePowerCaption) return;
+        if (source.getCurrentTextColor() != target.getCurrentTextColor())
+            target.setTextColor(source.getCurrentTextColor());
+    }
+
+    private void updateHud() {
+        hudValues.forEach(this::mirrorMetric);
+        double grade = route.grade(distance);
+        hudGrade.setText(format("%+.1f%%", Math.abs(grade) < 0.05 ? 0 : grade));
+        hudGrade.setTextColor(ElevationView.gradeColor(grade));
+        hudPosition.setText(distance > 0 ? positionLabel.getText() : "");
+        double km = Math.max(0, route.length - distance) / 1000;
+        hudRemaining.setText(format(km < 1 ? "Rest %.2f km" : "Rest %.1f km", km));
+        hudElevation.setText(route.hasElevation ? profileInfo.getText() : "");
+        hudProfile.setVisibility(route.hasElevation ? View.VISIBLE : View.INVISIBLE);
+        hudProfile.progress(distance);
+    }
+
+    private Drawable fullscreenIcon(boolean collapse) {
+        Path path = new Path();
+        for (int x : new int[]{1, -1}) for (int y : new int[]{1, -1}) {
+            float left = 12 - x * (collapse ? 3 : 9);
+            float top = 12 - y * (collapse ? 3 : 9);
+            float dx = collapse ? -x : x, dy = collapse ? -y : y;
+            path.moveTo(left, top);
+            path.rLineTo(7 * dx, 0);
+            path.rLineTo(0, 2 * dy);
+            path.rLineTo(-5 * dx, 0);
+            path.rLineTo(0, 5 * dy);
+            path.rLineTo(-2 * dx, 0);
+            path.close();
+        }
+        return centeredIcon(path, 24);
+    }
+
+    private void toggleFullscreen() {
+        prefs.edit().putBoolean("fullscreen3d", !fullscreen).apply();
+        refreshRideView();
+    }
+
+    private void setFullscreen(boolean enabled) {
+        if (enabled == fullscreen) return;
+        fullscreen = enabled;
+        if (enabled) {
+            mapColumn.removeView(segmentBar);
+            var segmentBounds = new FrameLayout.LayoutParams(dp(284), -2, Gravity.TOP | Gravity.START);
+            segmentBounds.setMargins(dp(10), dp(62), 0, 0);
+            overlays.addView(segmentBar, segmentBounds);
+        } else {
+            overlays.removeView(segmentBar);
+            mapColumn.addView(segmentBar, top(-1, -2, 6));
+        }
+        segmentBar.setBackground(shape(enabled ? HUD_BACKGROUND : SURFACE, 12, 0));
+        refreshHudNotice();
+        toolbar.setVisibility(enabled ? View.GONE : View.VISIBLE);
+        landscapeData.setVisibility(enabled ? View.GONE : View.VISIBLE);
+        ((LinearLayout.LayoutParams) body.getLayoutParams()).topMargin = enabled ? 0 : dp(8);
+        hud.setVisibility(enabled ? View.VISIBLE : View.GONE);
+        hudFooter.setVisibility(enabled ? View.VISIBLE : View.GONE);
+        ((FrameLayout.LayoutParams) mapCredits.getLayoutParams()).bottomMargin = dp(enabled ? 60 : 5);
+        String action = enabled ? "Vollbild verlassen" : "Vollbild anzeigen";
+        expand.setContentDescription(action);
+        expand.setTooltipText(action);
+        expand.setForeground(fullscreenIcon(enabled));
+        var bars = getWindow().getInsetsController();
+        if (enabled) {
+            bars.setSystemBarsBehavior(android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+            bars.hide(WindowInsets.Type.systemBars());
+            updateHud();
+        } else {
+            bars.show(WindowInsets.Type.systemBars());
+            bars.setSystemBarsBehavior(android.view.WindowInsetsController.BEHAVIOR_DEFAULT);
+        }
+        ridePage.getRootView().requestApplyInsets();
+        if (Build.VERSION.SDK_INT >= 33) {
+            if (enabled) {
+                fullscreenBack = this::toggleFullscreen;
+                getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                    OnBackInvokedDispatcher.PRIORITY_DEFAULT, fullscreenBack);
+            } else {
+                getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(fullscreenBack);
+                fullscreenBack = null;
+            }
+        }
     }
 
     private void sizeColumns() {
@@ -728,6 +926,7 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
     @Override public void onConfigurationChanged(Configuration configuration) {
         super.onConfigurationChanged(configuration);
         sizeColumns();
+        refreshRideView();
     }
 
     private void chooseGpx() {
@@ -877,6 +1076,7 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         map.route(value);
         road.route(value, preparedScene, !demoRoute);
         elevation.route(value);
+        hudProfile.route(value);
         setSegments(segments);
         importing = false;
         resetWind();
@@ -1911,6 +2111,7 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
             visibleSubpage.setVisibility(View.GONE);
         }
         visibleSubpage = page;
+        refreshRideView();
         ridePage.setVisibility(View.GONE);
         refreshStartAttention();
         page.setVisibility(View.VISIBLE);
@@ -1970,6 +2171,7 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         visibleSubpage.setVisibility(View.GONE);
         visibleSubpage = null;
         ridePage.setVisibility(View.VISIBLE);
+        refreshRideView();
         refreshStartAttention();
     }
 
@@ -1992,6 +2194,7 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
     @SuppressWarnings("deprecation")
     @Override public void onBackPressed() {
         if (visibleSubpage != null) hideSubpage();
+        else if (fullscreen) toggleFullscreen();
         else super.onBackPressed();
     }
 
@@ -2435,6 +2638,7 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         var zone = bpm > 0 && zones != null ? zones.zoneFor(bpm) : null;
         heartRateValue.setText(bpm > 0 ? format("%d", bpm) : "—");
         heartRateValue.setTextColor(zone == null ? INK : zone.color());
+        if (fullscreen) mirrorMetric(heartRateValue, hudValues.get(heartRateValue));
         heartRateValue.setContentDescription(zone == null ? null : format("%d Schläge pro Minute, %s", bpm, zone.name()));
     }
 
@@ -2452,7 +2656,6 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
     private void refreshControls() {
         if (mainAction == null) return;
         int mapVisibility = route == null ? View.GONE : View.VISIBLE;
-        mapReadout.setVisibility(mapVisibility);
         mapCredits.setVisibility(mapVisibility);
         refreshRideView();
         mainAction.setVisibility(importing ? View.VISIBLE : mapVisibility);
@@ -2474,6 +2677,7 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         boolean deviceConnected = trainerReady || controllerReady || heartRateReady;
         settingsButton.getForeground().setTint(deviceConnected ? ACCENT : INK);
         refreshSettingsDevices();
+        refreshHudNotice();
         if (!feedback.isEmpty()) {
             notice.setText(feedback);
             notice.setTextColor(AMBER);
@@ -2493,9 +2697,15 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         }
     }
 
+    private void refreshHudNotice() {
+        hudNotice.setText(feedback);
+        hudNotice.setVisibility(fullscreen && !feedback.isEmpty() ? View.VISIBLE : View.GONE);
+    }
+
     private void positionRideControls(boolean showingModel) {
         float offset = 0;
-        if (showingModel) {
+        if (fullscreen) offset = dp(54);
+        else if (showingModel) {
             float clearance = RoadCockpit.visibleHeight(road.getWidth(), road.getHeight()) + dp(6);
             float available = rideActions.getTop() - mapReadout.getBottom() - dp(8);
             offset = Math.max(0, Math.min(available, clearance - dp(28)));
@@ -2507,13 +2717,19 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
     private void refreshRideView() {
         roadMode = road.show(roadMode);
         boolean showingModel = roadMode && road.ready();
+        // Filament briefly loses readiness when the viewport changes size.
+        boolean canExpand = roadMode && (fullscreen || showingModel) && visibleSubpage == null
+            && getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE;
+        expand.setVisibility(canExpand ? View.VISIBLE : View.GONE);
+        setFullscreen(canExpand && prefs.getBoolean("fullscreen3d", false));
+        mapReadout.setVisibility(route != null && !fullscreen ? View.VISIBLE : View.GONE);
         positionRideControls(showingModel);
         osmCredit.setVisibility(showingModel ? View.GONE : View.VISIBLE);
         map.setVisibility(showingModel ? View.GONE : View.VISIBLE);
-        mapControls.setVisibility(route != null && !showingModel ? View.VISIBLE : View.GONE);
+        mapControls.setVisibility(route != null && !fullscreen && !showingModel ? View.VISIBLE : View.GONE);
         viewMode.setVisibility(road.available() || roadMode ? View.VISIBLE : View.GONE);
-        viewMode.setText(showingModel ? "" : roadMode ? "3D …" : "3D");
-        viewMode.setForeground(showingModel ? mapIcon : null);
+        viewMode.setText(showingModel || fullscreen ? "" : roadMode ? "3D …" : "3D");
+        viewMode.setForeground(showingModel || fullscreen ? mapIcon : null);
         String action = roadMode ? "Streckenkarte anzeigen" : "3D-Ansicht anzeigen";
         viewMode.setContentDescription(action);
         viewMode.setTooltipText(action);
@@ -2675,6 +2891,7 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         map.progress(distance);
         road.progress(distance, running);
         elevation.progress(distance);
+        if (fullscreen) updateHud();
         refreshSegments();
         refreshComparison();
     }
@@ -3316,6 +3533,11 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         return (TextView) addMetricGroup(row, label, color, size, symbol, null).getChildAt(0);
     }
 
+    private void addSwapHint(TextView caption, int color) {
+        caption.setCompoundDrawablesWithIntrinsicBounds(null, null, RideIcon.SWAP.draw(dp(12), color), null);
+        caption.setCompoundDrawablePadding(dp(4));
+    }
+
     private LinearLayout addMetricGroup(LinearLayout row, String label, int color, int size,
                                         RideIcon symbol, View.OnClickListener click) {
         LinearLayout group = column();
@@ -3336,8 +3558,7 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         group.addView(caption, top(-2, -2, 0));
         if (click != null) {
             group.setOnClickListener(click);
-            caption.setCompoundDrawablesWithIntrinsicBounds(null, null, RideIcon.SWAP.draw(dp(12), HINT), null);
-            caption.setCompoundDrawablePadding(dp(4));
+            addSwapHint(caption, HINT);
         }
         row.addView(group, weight(1));
         return group;
