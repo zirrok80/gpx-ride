@@ -158,7 +158,7 @@ final class Segments {
         }
         // Keep a run-up and space to recover before the next climb.
         if (route.hasElevation) {
-            int next = 250;
+            int next = 2500; // Five minutes of warm-up at 30 km/h, fixed for comparable efforts.
             for (int i = 0, climbs = result.size(); i <= climbs; i++) {
                 double limit = i == climbs ? route.length - 100 : result.get(i).start - 300;
                 while (next + 250 <= limit) {

@@ -18,7 +18,7 @@ import static de.gpxride.LocalRoadMesh.Point;
 final class LocalRoadScene {
     private static final java.util.concurrent.locks.ReentrantLock BUILD =
         new java.util.concurrent.locks.ReentrantLock(true);
-    static final int CACHE_VERSION = 33;
+    static final int CACHE_VERSION = 34;
     private static final int TREE_LIMIT = 1350, TREE_SIDES = 10;
     private static final double SCENERY_MARGIN = 410, LOCAL_VIEW = 450, TERRAIN_STEP = 5.5, TREE_SPACING = 10;
     private static final double PAVED_LIFT = 0.19, UNPAVED_LIFT = 0.08;
@@ -132,7 +132,8 @@ final class LocalRoadScene {
     private final Paint meadow, woodland, cropland;
     private final LocalRoadMesh mesh = new LocalRoadMesh();
     private final List<Area> covers = new ArrayList<>();
-    private final List<LocalRoadData.Element> buildings = new ArrayList<>();
+    private record Building(LocalRoadData.Element element, List<XY> border, double distanceSquared) {}
+    private final List<Building> buildings = new ArrayList<>();
     private final List<Area> buildingClearances = new ArrayList<>();
     private final List<XY> trees = new ArrayList<>();
     private final List<Road> roads = new ArrayList<>();
@@ -278,7 +279,10 @@ final class LocalRoadScene {
         }
         terrain = new Terrain(data, projection, box, TERRAIN_STEP);
         ground();
-        for (var building : buildings) building(building);
+        // Overpass order covers the whole extract and has no relation to the ride.
+        buildings.sort(java.util.Comparator.comparingDouble(Building::distanceSquared));
+        for (int i = 0; i < Math.min(650, buildings.size()); i++) building(buildings.get(i));
+        buildings.clear();
         roadsideTrees(samples);
         collectVegetation();
         for (var road : roads) furnish(road);
@@ -344,7 +348,7 @@ final class LocalRoadScene {
             } else if ("coastline".equals(tags.optString("natural"))) {
                 continue;
             } else if (tags.has("building")) {
-                if (buildings.size() < 650) buildings.add(element);
+                collectBuilding(element);
             } else {
                 var border = polygon(element);
                 if (border.size() < 3) continue;
@@ -1040,13 +1044,28 @@ final class LocalRoadScene {
         }
     }
 
-    private void building(LocalRoadData.Element element) {
+    private void collectBuilding(LocalRoadData.Element element) {
         var border = polygon(element);
         if (border.size() < 3) return;
+        for (XY p : border) if (!box.contains(p)) return;
+
+        Box bounds = Box.of(border);
+        double x = (bounds.left + bounds.right) / 2;
+        double z = (bounds.top + bounds.bottom) / 2;
+        double nearest = Double.POSITIVE_INFINITY;
+        for (XY sample : ridePath) {
+            double dx = sample.x - x, dz = sample.z - z;
+            nearest = Math.min(nearest, dx * dx + dz * dz);
+        }
+        buildings.add(new Building(element, border, nearest));
+    }
+
+    private void building(Building building) {
+        var element = building.element;
+        var border = building.border;
         double x = 0, z = 0, y = Double.NEGATIVE_INFINITY, winding = 0;
         for (int i = 0; i < border.size(); i++) {
             XY p = border.get(i), q = border.get((i + 1) % border.size());
-            if (!box.contains(p)) return;
             x += p.x;
             z += p.z;
             y = Math.max(y, terrain.height(p));

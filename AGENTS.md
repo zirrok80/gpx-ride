@@ -22,6 +22,7 @@ Die Java-Dateien liegen unter [app/src/main/java/de/gpxride](app/src/main/java/d
 
 ## Stand vom 25.12.2026
 
+- Das Handy-Release **0.1.12** bevorzugt Gebäude entlang der GPX-Strecke und schlägt Sprints frühestens ab Kilometer 2,5 vor. Offline-Modelle aus 0.1.11 müssen neu vorbereitet werden.
 - Das Handy-Release **0.1.11** ergänzt den optionalen 3D-Vollbildmodus im Querformat, einen neuen Segmentstartton und die Offline-Vorbereitung importierter 3D-Strecken. Die Vollbildauswahl wird je Fahrer gespeichert.
 - Mit **0.1.10** kamen Zielbögen und Fahrten im Hintergrund.
 

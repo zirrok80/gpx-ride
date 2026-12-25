@@ -100,7 +100,12 @@ public final class RideChecks {
             </rte></gpx>
             """);
         var sprints = Segments.suggest(plains);
-        var gates = Segments.markers(plains, sprints, 0, 520);
+        var shortFlat = route("<gpx><rte><rtept lat='0' lon='0'><ele>100</ele></rtept>"
+            + "<rtept lat='.02' lon='0'><ele>100</ele></rtept></rte></gpx>");
+        require(Segments.suggest(shortFlat).isEmpty(), "no automatic sprint on a warm-up only route");
+        var manual = new Segments.Section(Segments.Type.SPRINT, "Sprint", 250, 500);
+        require(manual.error(plains, List.of()) == null, "manual sprint allowed during warm-up");
+        var gates = Segments.markers(plains, List.of(manual), 0, 520);
         require(gates.stream().filter(Segments.Marker::gate).count() == 2 &&
             gates.get(0).meters() == 50 && !gates.get(0).finish() && gates.get(0).remaining() == 200,
             "3D approach signs stay on the loaded road");
@@ -109,12 +114,12 @@ public final class RideChecks {
             gates.stream().noneMatch(m -> m.finish() && m.meters() <= 250),
             "finish signs respect the timing line and segment length");
         var shared = new Segments.Section(Segments.Type.KOM, "Pass", 500, 2200);
-        var consecutive = Segments.markers(plains, List.of(sprints.get(0), shared), 400, 1400);
+        var consecutive = Segments.markers(plains, List.of(manual, shared), 400, 1400);
         require(consecutive.stream().filter(m -> m.meters() == 500).count() == 1 &&
             consecutive.stream().noneMatch(m -> !m.finish()) &&
             consecutive.stream().anyMatch(m -> m.meters() == 1200 && m.remaining() == 1000),
             "shared gate, no conflicting approach signs, kilometre board on long climb");
-        require(Segments.markers(plains, sprints, 501, 1800).isEmpty(), "empty scenery between efforts");
+        require(Segments.markers(plains, sprints, 2751, 6800).isEmpty(), "empty scenery between efforts");
         var routeFinish = Segments.markers(flat, List.of(), 0, flat.length);
         require(routeFinish.size() == 1 && routeFinish.get(0).routeFinish() &&
             routeFinish.get(0).gate() && routeFinish.get(0).meters() == flat.length,
@@ -139,7 +144,7 @@ public final class RideChecks {
         require(countdown.secondsToStart(upcomingSprint, 999) == 1
             && countdown.secondsToStart(upcomingSprint, 1000) < 0
             && countdown.secondsToStart(null, 1300) < 0, "stop countdown at the line and after last segment");
-        require(sprints.size() == 3 && sprints.get(0).length() == 250 && sprints.get(0).start() == 250 &&
+        require(sprints.size() == 2 && sprints.get(0).length() == 250 && sprints.get(0).start() == 2500 &&
             sprints.get(1).start() - sprints.get(0).start() >= 5000, "flat sprints with run-up and spacing");
         require(Segments.suggest(route("<gpx><rte><rtept lat='0' lon='0'/><rtept lat='.1' lon='0'/></rte></gpx>")).isEmpty(),
             "cannot infer flatness without height data");
