@@ -24,7 +24,7 @@ final class LocalRoadMesh {
     private static final int BINARY_CHUNK = 0x004e4942;
     private static final int STRIDE = 9;
     private static final int MAX_BYTES = 16 * 1024 * 1024;
-    private static final int MAX_GEOMETRY_WORDS = (MAX_BYTES - 128 * 1024) / Integer.BYTES;
+    private static final int MAX_GEOMETRY_WORDS = (MAX_BYTES - 320 * 1024) / Integer.BYTES;
 
     record Point(double x, double y, double z) {}
     record CachedScene(double[] track, boolean distantTerrain) {}
@@ -108,7 +108,23 @@ final class LocalRoadMesh {
         return vertexCount * STRIDE + faceCount * 3 <= remainingWords();
     }
 
-    private int remainingWords() { return MAX_GEOMETRY_WORDS - verticesUsed - indicesUsed - roadIndicesUsed; }
+    private int[] foliage = new int[1536];
+    private int foliageUsed;
+
+    void foliageQuad(int a, int b, int c, int d) {
+        checkSize(6);
+        if (foliageUsed + 6 > foliage.length) foliage = Arrays.copyOf(foliage, foliage.length * 2);
+        foliage[foliageUsed++] = a;
+        foliage[foliageUsed++] = b;
+        foliage[foliageUsed++] = c;
+        foliage[foliageUsed++] = a;
+        foliage[foliageUsed++] = c;
+        foliage[foliageUsed++] = d;
+    }
+
+    private int remainingWords() {
+        return MAX_GEOMETRY_WORDS - verticesUsed - indicesUsed - roadIndicesUsed - foliageUsed;
+    }
 
     void triangle(Point a, Point b, Point c, Paint paint) {
         double ux = b.x - a.x, uy = b.y - a.y, uz = b.z - a.z;
@@ -134,6 +150,9 @@ final class LocalRoadMesh {
         boolean textured = roadIndicesUsed > 0;
         byte[] image = labels != null ? labels : textured ? RoadTexture.PNG : new byte[0];
         int binaryBytes = (imageStart + image.length + 3) & ~3;
+        int foliageStart = binaryBytes;
+        int leavesStart = foliageStart + foliageUsed * Integer.BYTES;
+        if (foliageUsed > 0) binaryBytes = (leavesStart + LeafTexture.PNG.length + 3) & ~3;
         int vertexCount = verticesUsed / STRIDE;
         var metadata = new JSONArray();
         for (double coordinate : scene.track) metadata.put(Math.round(coordinate * 100) / 100.0);
@@ -171,6 +190,7 @@ final class LocalRoadMesh {
             """, roadPrimitive, roadMaterial, textures, binaryBytes, vertexBytes, vertexBytes, indexBytes,
                 roadBuffers, vertexCount, bounds.getJSONArray("min"), bounds.getJSONArray("max"),
                 vertexCount, vertexCount, vertexCount, indicesUsed, roadAccessor, metadata, scene.distantTerrain);
+        if (foliageUsed > 0) header = addFoliage(header, foliageStart, leavesStart);
         byte[] json = header.getBytes(StandardCharsets.UTF_8);
         int jsonBytes = (json.length + 3) & ~3;
         int bytes = 28 + jsonBytes + binaryBytes;
@@ -186,7 +206,45 @@ final class LocalRoadMesh {
         glb.asIntBuffer().put(roadIndices, 0, roadIndicesUsed);
         glb.position(glb.position() + roadIndexBytes);
         glb.put(image);
+        if (foliageUsed > 0) {
+            glb.position(28 + jsonBytes + foliageStart);
+            glb.asIntBuffer().put(foliage, 0, foliageUsed);
+            glb.position(28 + jsonBytes + leavesStart);
+            glb.put(LeafTexture.PNG);
+        }
         return glb.array();
+    }
+
+    private String addFoliage(String header, int indexOffset, int imageOffset) throws Exception {
+        var root = new JSONObject(header);
+        var views = root.getJSONArray("bufferViews");
+        var accessors = root.getJSONArray("accessors");
+        var materials = root.getJSONArray("materials");
+        var primitives = root.getJSONArray("meshes").getJSONObject(0).getJSONArray("primitives");
+        var attributes = new JSONObject().put("POSITION", 0).put("NORMAL", 1).put("COLOR_0", 2).put("TEXCOORD_0", 3);
+        primitives.put(new JSONObject().put("attributes", attributes)
+            .put("indices", accessors.length()).put("material", materials.length()));
+        accessors.put(new JSONObject().put("bufferView", views.length()).put("componentType", 5125)
+            .put("count", foliageUsed).put("type", "SCALAR"));
+        views.put(new JSONObject().put("buffer", 0).put("byteOffset", indexOffset)
+            .put("byteLength", imageOffset - indexOffset).put("target", 34963));
+        if (!root.has("images")) {
+            root.put("images", new JSONArray()).put("textures", new JSONArray()).put("samplers", new JSONArray());
+        }
+        var textures = root.getJSONArray("textures");
+        var images = root.getJSONArray("images");
+        var samplers = root.getJSONArray("samplers");
+        var surface = new JSONObject().put("metallicFactor", 0).put("roughnessFactor", 1)
+            .put("baseColorTexture", new JSONObject().put("index", textures.length()));
+        materials.put(new JSONObject().put("doubleSided", true).put("alphaMode", "MASK")
+            .put("alphaCutoff", .36).put("pbrMetallicRoughness", surface));
+        textures.put(new JSONObject().put("sampler", samplers.length()).put("source", images.length()));
+        samplers.put(new JSONObject().put("wrapS", 33071).put("wrapT", 33071).put("minFilter", 9987));
+        images.put(new JSONObject().put("mimeType", "image/png").put("bufferView", views.length()));
+        views.put(new JSONObject().put("buffer", 0).put("byteOffset", imageOffset)
+            .put("byteLength", LeafTexture.PNG.length));
+        // Filament uses the raw MIME token, while Android's JSON writer escapes slashes.
+        return root.toString().replace("image\\/png", "image/png");
     }
 
     private static final class RoadTexture {

@@ -15,6 +15,7 @@ import com.google.android.filament.Renderer;
 import com.google.android.filament.Scene;
 import com.google.android.filament.Skybox;
 import com.google.android.filament.SwapChain;
+import com.google.android.filament.Texture;
 import com.google.android.filament.View;
 import com.google.android.filament.Viewport;
 import com.google.android.filament.android.UiHelper;
@@ -50,6 +51,7 @@ final class FilamentRoadScene implements RoadView.Scene, UiHelper.RendererCallba
     private final Scene scene;
     private final int cameraEntity, sun;
     private final Camera camera;
+    private final Texture skyTexture;
     private final Skybox sky;
     private final IndirectLight ambient;
     private final UbershaderProvider materials;
@@ -131,13 +133,23 @@ final class FilamentRoadScene implements RoadView.Scene, UiHelper.RendererCallba
         view.setScene(scene);
         view.setAntiAliasing(View.AntiAliasing.FXAA);
 
-        sky = new Skybox.Builder().color(0.33f, 0.57f, 0.82f, 1).build(engine);
+        var haze = new View.FogOptions();
+        haze.enabled = true;
+        haze.distance = 90;
+        haze.heightFalloff = 0;
+        haze.density = 0.00042f;
+        haze.maximumOpacity = .52f;
+        haze.cutOffDistance = 5500;
+        haze.color = new float[]{.64f, .76f, .84f};
+        view.setFogOptions(haze);
+        skyTexture = DaylightSky.create(engine);
+        sky = new Skybox.Builder().environment(skyTexture).intensity(35_000).build(engine);
         ambient = new IndirectLight.Builder().irradiance(1, new float[] {0.92f, 0.97f, 1f})
             .intensity(35_000).build(engine);
         scene.setSkybox(sky);
         scene.setIndirectLight(ambient);
         sun = EntityManager.get().create();
-        new LightManager.Builder(LightManager.Type.DIRECTIONAL).color(1, 0.97f, 0.92f)
+        new LightManager.Builder(LightManager.Type.DIRECTIONAL).color(1, .94f, .84f)
             .intensity(62_000).direction(-0.49f, -0.75f, -0.44f).castShadows(true).build(engine, sun);
         scene.addEntity(sun);
 
@@ -456,6 +468,7 @@ final class FilamentRoadScene implements RoadView.Scene, UiHelper.RendererCallba
         engine.destroyRenderer(renderer);
         engine.destroyScene(scene);
         engine.destroySkybox(sky);
+        engine.destroyTexture(skyTexture);
         engine.destroyIndirectLight(ambient);
         engine.destroyEntity(sun);
         engine.destroyCameraComponent(cameraEntity);

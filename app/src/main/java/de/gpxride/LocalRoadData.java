@@ -51,10 +51,27 @@ final class LocalRoadData {
             Math.ceil(bounds.north * 100) / 100, Math.ceil(bounds.east * 100) / 100);
         String b = area.query();
         String query = "[out:json][timeout:20][maxsize:33554432];(way[highway][area!=yes](" + b + ");"
-            + "way[building](" + b + ");way[natural~\"^(wood|scrub|grassland|water)$\"](" + b + ");"
+            + "way[building](" + b + ");way[natural~\"^(wood|scrub|grassland|water|coastline|beach|bare_rock|sand)$\"](" + b + ");"
             + "way[landuse~\"^(forest|meadow|farmland|grass|vineyard|orchard)$\"](" + b + ");"
             + "node[natural=tree](" + b + "););out geom(" + b + ");";
-        String key = "map-v1-" + b.replace(',', '_') + ".json";
+        String suffix = b.replace(',', '_') + ".json";
+        try {
+            return elements(query, "map-v2-" + suffix);
+        } catch (IOException error) {
+            interrupted();
+            String legacy = "map-v1-" + suffix;
+            if (!new File(cache, legacy).isFile()) throw error;
+            return elements(query, legacy);
+        }
+    }
+
+    List<Element> coastline(Bounds bounds) throws Exception {
+        String b = bounds.query();
+        String query = "[out:json][timeout:15];way[natural=coastline](" + b + ");out geom(" + b + ");";
+        return elements(query, "coast-" + b.replace(',', '_') + ".json");
+    }
+
+    private List<Element> elements(String query, String key) throws Exception {
         File file = new File(cache, key);
         byte[] bytes = read(file, 5 * 1024 * 1024);
         boolean downloaded = bytes == null;

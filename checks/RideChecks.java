@@ -8,6 +8,35 @@ import java.util.List;
 
 public final class RideChecks {
     public static void main(String[] args) throws Exception {
+        var coast = new Coastline();
+        coast.add(0, -50, 0, 50);
+        require(coast.sea(-5, 0) && !coast.sea(5, 0), "directed north-south coastline");
+        var island = new Coastline();
+        island.add(-10, -10, -10, 10);
+        island.add(-10, 10, 10, 10);
+        island.add(10, 10, 10, -10);
+        island.add(10, -10, -10, -10);
+        require(!island.sea(0, 0) && island.sea(-15, 0) && island.sea(15, 0)
+            && island.sea(0, 15) && island.sea(0, -15), "land inside an island and sea on all sides");
+        var beach = new Coastline();
+        beach.add(-50, 0, 50, 0);
+        require(beach.sea(0, 5) && !beach.sea(0, -5), "east-west coastline");
+        for (String town : List.of("freiburg", "ebringen")) {
+            try (var input = java.nio.file.Files.newInputStream(java.nio.file.Path.of(
+                    "app/src/dummy/assets", town, "route.gpx"))) {
+                var point = Route.read(input, town).at(0);
+                require(LandscapeProfile.at(point.lat(), point.lon()).pick(point.elevation(), .5)
+                    == LandscapeProfile.CENTRAL, town);
+            }
+        }
+        require(LandscapeProfile.at(43.51, 16.44).first() == LandscapeProfile.MEDITERRANEAN, "Split");
+        require(LandscapeProfile.at(39.57, 2.65).first() == LandscapeProfile.MEDITERRANEAN, "Mallorca");
+        require(LandscapeProfile.at(40.42, -3.70).first() == LandscapeProfile.DRY_INLAND, "Madrid");
+        require(LandscapeProfile.at(53.35, -6.26).first() == LandscapeProfile.ATLANTIC, "Dublin");
+        require(LandscapeProfile.at(59.91, 10.75).first() == LandscapeProfile.NORDIC, "Oslo");
+        var mountains = LandscapeProfile.at(46.58, 12.30);
+        require(mountains.pick(1650, .9) == LandscapeProfile.MOUNTAIN &&
+            mountains.mountain(900) > 0 && mountains.mountain(900) < 1, "Dolomites elevation transition");
         Route climb = route("""
             <gpx xmlns="http://www.topografix.com/GPX/1/1">
             <metadata><name>Metadaten</name></metadata>
