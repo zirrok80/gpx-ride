@@ -94,6 +94,7 @@ final class SegmentEditor {
         LinearLayout box = content(scroll);
         AlertDialog dialog = new AlertDialog.Builder(context).setTitle(details ? "Segmentdetails" : "Segmente").setView(scroll)
             .setPositiveButton("Fertig", null).create();
+        if (!details) box.addView(label("Alle Profile teilen diese Segmente. Deine Zeiten bleiben persönlich.", 14, RideColors.INK));
         if (!details && (changed != null || items.isEmpty())) box.addView(label(items.isEmpty() ? "Keine Wertungen auf dieser Strecke." :
             "Zum Bearbeiten eine Wertung antippen.", 14, RideColors.DIM));
         for (Section s : items) {
@@ -117,7 +118,7 @@ final class SegmentEditor {
             dialog.setButton(AlertDialog.BUTTON_NEGATIVE, "+ Neu", (d, w) -> edit(null));
             dialog.setButton(AlertDialog.BUTTON_NEUTRAL, "Automatik", (d, w) ->
                 context.showSheet(new AlertDialog.Builder(context).setTitle("Wertungen neu erzeugen?")
-                    .setMessage("Alle eigenen Änderungen an dieser Strecke werden durch die Vorschläge ersetzt.")
+                    .setMessage("Die Vorschläge ersetzen alle Segmente dieser Strecke für alle Profile.")
                     .setNegativeButton("Abbrechen", null)
                     .setPositiveButton("Ersetzen", (a, b) -> changed.accept(Segments.suggest(route))).create()));
         } else if (!details) box.addView(label("Änderungen sind nach Fahrtende möglich.", 14, RideColors.DIM));
@@ -185,7 +186,7 @@ final class SegmentEditor {
         AlertDialog dialog = new AlertDialog.Builder(context).setTitle(original == null ? "Neues Segment" : "Segment bearbeiten")
             .setView(scroll).setPositiveButton("Speichern", null).setNegativeButton("Abbrechen", null).create();
         if (original != null) dialog.setButton(AlertDialog.BUTTON_NEUTRAL, "Löschen", (d, w) ->
-            context.showSheet(new AlertDialog.Builder(context).setTitle("„" + original.name() + "“ löschen?")
+            context.showSheet(new AlertDialog.Builder(context).setTitle("„" + original.name() + "“ für alle Profile löschen?")
                 .setNegativeButton("Abbrechen", null).setPositiveButton("Löschen", (a, b) -> changed.accept(List.copyOf(others))).create()));
         context.showSheet(dialog);
         var save = dialog.getButton(AlertDialog.BUTTON_POSITIVE);

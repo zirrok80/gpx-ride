@@ -8,6 +8,50 @@ import java.util.Locale;
 import java.util.Map;
 
 final class Segments {
+    /** Monotonic cue cursor, independent of repaints and pause/resume. */
+    static final class Cues {
+        private int index;
+        private boolean approaching;
+        private int countdown = 4;
+        private boolean started;
+
+        interface Listener {
+            void beep();
+            void start();
+            void finish(Section section, Section next);
+            void approaching();
+        }
+
+        void advance(List<Section> sections, double meters, double speed, Listener listener) {
+            while (index < sections.size()) {
+                var section = sections.get(index);
+                if (meters < section.start()) {
+                    if (speed <= 0) return;
+                    int seconds = (int) Math.ceil((section.start() - meters) / speed);
+                    if (seconds <= 5 && !approaching) {
+                        approaching = true;
+                        listener.approaching();
+                    }
+                    if (seconds < countdown) {
+                        countdown = seconds;
+                        listener.beep();
+                    }
+                    return;
+                }
+                if (!started) {
+                    started = true;
+                    listener.start();
+                }
+                if (meters < section.end()) return;
+                index++;
+                listener.finish(section, index < sections.size() ? sections.get(index) : null);
+                started = false;
+                approaching = false;
+                countdown = 4;
+            }
+        }
+    }
+
     static final class Approach {
         private double pace;
         private Section visible;
@@ -153,11 +197,19 @@ final class Segments {
 
     static class History {
         final Map<Section, Attempt> best = new HashMap<>(), last = new HashMap<>();
-        void add(List<Section> sections, RideRecording.Result ride) {
+        private final Map<Section, List<SegmentRanking.Time>> times = new HashMap<>();
+
+        SegmentRanking.Result rank(Section section, long duration, long now) {
+            return SegmentRanking.compare(times.getOrDefault(section, List.of()), duration, now);
+        }
+
+        void add(List<Section> sections, RideRecording.Result ride, long savedAt) {
             for (Section section : sections) {
                 Attempt a = section.attempt(ride);
                 if (a == null) break;
                 last.put(section, a);
+                times.computeIfAbsent(section, ignored -> new ArrayList<>())
+                    .add(new SegmentRanking.Time(a.duration(), savedAt));
                 best.merge(section, a, (old, current) -> old.duration < current.duration ? old : current);
             }
         }

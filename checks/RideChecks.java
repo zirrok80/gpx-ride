@@ -129,11 +129,43 @@ public final class RideChecks {
             "sub-second timing around boundaries survives saving");
         var history = new Segments.History();
         var sprintRide = new RideRecording().finish(18000, 200);
-        history.add(List.of(section), sprintRide);
-        history.add(List.of(section), partial);
-        history.add(List.of(section), new RideRecording().finish(10000, 149));
+        history.add(List.of(section), sprintRide, 1000);
+        history.add(List.of(section), partial, 2000);
+        history.add(List.of(section), new RideRecording().finish(10000, 149), 3000);
         require(history.best.get(section).ride() == sprintRide && history.last.get(section).ride() == partial,
             "best and latest segment ghosts ignore unfinished attempts");
+        long today = java.util.concurrent.TimeUnit.DAYS.toMillis(100);
+        var archive = List.of(new SegmentRanking.Time(8000, 0), new SegmentRanking.Time(8500, 1),
+            new SegmentRanking.Time(9500, java.util.concurrent.TimeUnit.DAYS.toMillis(10)),
+            new SegmentRanking.Time(10000, today - 1000));
+        var season = SegmentRanking.compare(archive, 9000, today);
+        require(season.total() == 4 && season.rank() == 2 && season.rows().get(0).time().date() == 0
+            && season.award() == SegmentRanking.Award.SEASON, "keep old best and inclusive 90-day boundary");
+        require(SegmentRanking.compare(archive, 7850, today).award() == SegmentRanking.Award.PERSONAL
+            && SegmentRanking.compare(List.of(), 7850, today).award() == SegmentRanking.Award.FIRST,
+            "first attempts are not personal records");
+        var tiedPlace = SegmentRanking.compare(archive, 9520, today);
+        require(tiedPlace.rank() == 2 && tiedPlace.award() == SegmentRanking.Award.PODIUM,
+            "times equal to a tenth share a place without a record");
+        var athletes = new java.util.ArrayList<SegmentRanking.Time>();
+        for (int i = 1; i <= 20; i++) athletes.add(new SegmentRanking.Time(i * 1000, today));
+        var middle = SegmentRanking.compare(athletes, 14500, today);
+        require(middle.rank() == 15 && middle.rows().size() == 5 && middle.rows().get(0).rank() == 1
+            && middle.rows().get(3).current() && middle.rows().get(4).rank() == 16,
+            "leader stays pinned and the current attempt remains visible");
+        require(history.rank(section, 10000, 4000).total() == 3, "rank only complete segments");
+        var cues = new Segments.Cues();
+        var events = new StringBuilder();
+        var listener = new Segments.Cues.Listener() {
+            public void approaching() {}
+            public void beep() { events.append('B'); }
+            public void start() { events.append('S'); }
+            public void finish(Segments.Section s, Segments.Section next) { events.append('F'); }
+        };
+        for (int meters : new int[]{20, 20, 30, 30, 40, 50, 50, 149, 150, 151}) {
+            cues.advance(List.of(section), meters, 10, listener);
+        }
+        require(events.toString().equals("BBBSF"), "countdown and crossings never repeat at the same distance");
         require(gap.climbTo(gap.length * 0.75) == 0, "partial ascent ignores elevation jumps between segments");
 
         Route rollingHills = route("""

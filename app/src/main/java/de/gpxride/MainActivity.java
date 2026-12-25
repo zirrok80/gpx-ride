@@ -109,7 +109,7 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
     private final Map<DeviceKind, DeviceRow> settingsDevices = new EnumMap<>(DeviceKind.class);
     private BikeBluetooth bluetooth;
     private RouteLibrary library;
-    private SharedPreferences prefs, riders;
+    private SharedPreferences prefs, riders, sharedSegments;
     private int riderId;
     private TextView riderLabel, riderAvatar;
     private LinearLayout ridePage, settingsPage, libraryPage, libraryRows, visibleSubpage, body, mapColumn, dataColumn;
@@ -206,6 +206,8 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         riders = getSharedPreferences("riders", MODE_PRIVATE);
         riderId = riders.getInt("active", 1);
         prefs = getSharedPreferences("ride-" + riderId, MODE_PRIVATE);
+        sharedSegments = getSharedPreferences("shared-segments", MODE_PRIVATE);
+        segmentSounds = new SegmentSounds(this, prefs.getBoolean("segmentSounds", true));
         showGhost = prefs.getBoolean("showGhost", true);
         fastestGhost = prefs.getBoolean(FASTEST_GHOST_KEY, false);
         windSimulation = prefs.getBoolean(WIND_SIMULATION_KEY, false);
@@ -299,6 +301,7 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
             margins.setMarginStart(dp(16));
             margins.setMarginEnd(dp(16));
         }
+        root.addView(celebration, new FrameLayout.LayoutParams(-1, -1));
         sizeColumns();
         refreshControls();
         refreshData();
@@ -313,6 +316,31 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
     private boolean segmentActive;
     private double segmentGhost;
     private int historyGeneration;
+    private boolean historyReady;
+    private SegmentSounds segmentSounds;
+    private SegmentCelebration celebration;
+    private Segments.Cues cues = new Segments.Cues();
+    private final Segments.Cues.Listener segmentEvents = new Segments.Cues.Listener() {
+        @Override public void beep() { segmentSounds.beep(); }
+        @Override public void approaching() {
+            celebration.dismiss();
+            segmentSounds.stopReward();
+        }
+        @Override public void start() {
+            approaching();
+            segmentSounds.start();
+        }
+        @Override public void finish(Segments.Section s, Segments.Section next) {
+            segmentSounds.finish();
+            long end = rideRecording.crossing(s.end(), elapsedMs, distance);
+            long begin = rideRecording.crossing(s.start(), elapsedMs, distance);
+            if (end <= begin || !historyReady || (next != null && next.start() - distance <= speed * 5)) return;
+            long now = System.currentTimeMillis();
+            var ranking = segmentHistory.rank(s, end - begin, now);
+            celebration.show(s, end - begin, ranking, now);
+            segmentSounds.reward(ranking.award());
+        }
+    };
 
     private void createSegments() {
         segmentBar = column();
@@ -343,13 +371,20 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
     private void showSegments() {
         if (route == null || importing) return;
         new SegmentEditor(this, route, sections, segmentHistory, rideInProgress() ? null : updated -> {
-            prefs.edit().putString("segments-" + routeId, SegmentEditor.encode(updated)).apply();
+            sharedSegments.edit().putString(segmentKey(routeId), SegmentEditor.encode(updated)).apply();
             setSegments(updated);
             refreshData();
         }).show();
     }
 
+    private static String segmentKey(String id) {
+        return id == null ? "demo" : id;
+    }
+
     private void setSegments(List<Segments.Section> value) {
+        historyReady = false;
+        cues = new Segments.Cues();
+        celebration.dismiss();
         sections = value;
         elevation.segments(value);
         road.segments(value);
@@ -362,6 +397,7 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
                 ui.post(() -> {
                     if (isDestroyed() || request != historyGeneration) return;
                     segmentHistory = history;
+                    historyReady = true;
                     refreshData();
                 });
             } catch (RuntimeException e) {
@@ -376,18 +412,13 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
     private void refreshSegments() {
         segmentActive = false;
         segmentGhost = Double.NaN;
-        Segments.Section next = null, previous = null;
+        Segments.Section s = null;
         for (var section : sections) {
-            if (section.end() > distance) { next = section; break; }
-            previous = section;
+            if (section.end() > distance) { s = section; break; }
         }
-        map.segment(next);
-        int seconds = approach.secondsToStart(next, distance);
-        long finish = previous == null ? -1 : rideRecording.crossing(previous.end(), elapsedMs, distance);
-        boolean justFinished = finish >= 0 && elapsedMs - finish < 8000
-            && (next == null || (distance < next.start() && (seconds < 0 || seconds > 10)));
-        var s = justFinished ? previous : next;
-        boolean preview = !justFinished && seconds > 0;
+        map.segment(s);
+        int seconds = approach.secondsToStart(s, distance);
+        boolean preview = seconds > 0;
         if (s == null || finishedRide != null || elapsedMs == 0 || (!preview && distance < s.start())) {
             segmentBar.setVisibility(View.GONE);
             return;
@@ -399,39 +430,31 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         int color = s.type().color;
         segmentName.setTextColor(color);
         segmentName.setText(s.title());
-        segmentStatus.setTextColor(!justFinished && seconds <= 10 ? color : INK);
+        segmentStatus.setTextColor(seconds <= 10 ? color : INK);
         if (preview) {
             segmentStatus.setText(seconds < 60 ? format("Start in ca. %d s", seconds)
                 : format("Start in ca. %d:%02d min", seconds / 60, seconds % 60));
             return;
         }
         var reference = (fastestGhost ? segmentHistory.best : segmentHistory.last).get(s);
-        if (justFinished) {
-            long time = finish - rideRecording.crossing(s.start(), elapsedMs, distance);
-            var best = segmentHistory.best.get(s);
-            segmentStatus.setText("Ziel  " + Segments.clock(time));
-            segmentDetail.setText(best == null ? "Erste Zeit · " + s.length() + " m"
-                : time < best.duration() ? "Neue Bestzeit · " + Segments.clock(best.duration() - time) + " schneller"
-                : "Bestzeit  " + Segments.clock(best.duration()) + "  ·  " + s.length() + " m");
-        } else {
-            segmentActive = true;
-            long time = elapsedMs - rideRecording.crossing(s.start(), elapsedMs, distance);
-            segmentStatus.setText(format("Noch %,d m", (int) Math.ceil(s.end() - distance)));
-            String line = Segments.clock(time) + "  ·  " + s.length() + " m";
-            if (showGhost && reference != null) {
-                segmentGhost = reference.ghost(time);
-                long gap = reference.gap(time, distance);
-                line += "  ·  " + (Math.abs(gap) < 50 ? "gleichauf"
-                    : format("%.1f s %s", Math.abs(gap) / 1000.0, gap < 0 ? "vorn" : "zurück"));
-                segmentDetail.setTextColor(GHOST);
-            }
-            segmentDetail.setText(line);
+        segmentActive = true;
+        long time = elapsedMs - rideRecording.crossing(s.start(), elapsedMs, distance);
+        segmentStatus.setText(format("Noch %,d m", (int) Math.ceil(s.end() - distance)));
+        String line = Segments.clock(time) + "  ·  " + s.length() + " m";
+        if (showGhost && reference != null) {
+            segmentGhost = reference.ghost(time);
+            long gap = reference.gap(time, distance);
+            line += "  ·  " + (Math.abs(gap) < 50 ? "gleichauf"
+                : format("%.1f s %s", Math.abs(gap) / 1000.0, gap < 0 ? "vorn" : "zurück"));
+            segmentDetail.setTextColor(GHOST);
         }
+        segmentDetail.setText(line);
         segmentProgress.update(s, distance, segmentGhost);
     }
 
     private void createMap() {
         FrameLayout surface = new FrameLayout(this);
+        celebration = new SegmentCelebration(this, surface);
         surface.setBackgroundColor(SURFACE);
         surface.setClipToOutline(true);
         map = new RouteMap(this);
@@ -743,7 +766,7 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         fileReader.execute(() -> {
             try {
                 RouteLibrary.Imported found = loader.load();
-                var segments = SegmentEditor.load(prefs, "segments-" + found.id(), found.route());
+                var segments = SegmentEditor.load(sharedSegments, segmentKey(found.id()), found.route());
                 RideRecording.PreviousRides previous = loadPreviousRides(found.id());
                 ui.post(() -> {
                     if (generation != loadGeneration) return;
@@ -929,11 +952,11 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
     private void showLibraryEntries(List<RouteLibrary.Entry> entries) {
         libraryRows.removeAllViews();
         if (entries.isEmpty()) {
-            libraryRows.addView(text("Importiere eine GPX-Datei, um sie hier wiederzufinden.", 15, DIM, false));
+            libraryRows.addView(text("Importierte Touren sind für alle Profile auf diesem Gerät verfügbar.", 15, DIM, false));
             return;
         }
         DateFormat rideDate = DateFormat.getDateInstance(DateFormat.MEDIUM, Locale.GERMANY);
-        if (dummyMode) libraryRows.addView(text("MEINE TOUREN", 12, DIM, true), top(-1, -2, 8));
+        libraryRows.addView(text("GEMEINSAME TOUREN", 12, DIM, true), top(-1, -2, 8));
         for (RouteLibrary.Entry entry : entries) {
             LinearLayout card = row();
             card.setGravity(Gravity.CENTER_VERTICAL);
@@ -1292,7 +1315,7 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         }
 
         LinearLayout app = section(content, "APP");
-        option(app, RideIcon.DISPLAY, "Anzeige", null, v -> {
+        option(app, RideIcon.DISPLAY, "Anzeige und Ton", null, v -> {
             showSubpage(displayPage);
             displayScroll.scrollTo(0, 0);
         });
@@ -1364,11 +1387,17 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
     }
 
     private void createDisplaySettings() {
-        displayPage = createSubpage("Anzeige", "Zurück zu den Einstellungen");
+        displayPage = createSubpage("Anzeige und Ton", "Zurück zu den Einstellungen");
         displayScroll = subpageScroll(displayPage);
         LinearLayout content = column();
         displayScroll.addView(content);
         LinearLayout display = settingsSurface(content, 0);
+        Switch sound = settingsSwitch("Segmenttöne", prefs.getBoolean("segmentSounds", true));
+        sound.setOnCheckedChangeListener((view, enabled) -> {
+            prefs.edit().putBoolean("segmentSounds", enabled).apply();
+            segmentSounds.enabled(enabled);
+        });
+        display.addView(sound, top(-1, -2, 3));
         Switch ghost = settingsSwitch("Geist anzeigen", showGhost);
         display.addView(ghost, top(-1, -2, 3));
 
@@ -1835,6 +1864,7 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
     }
 
     private void showSubpage(LinearLayout page) {
+        if (page != resultPage || finishedRide == null) celebration.dismiss();
         if (visibleSubpage == page) return;
         if (visibleSubpage != null) {
             if (visibleSubpage == profilePage) {
@@ -2149,6 +2179,7 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
             approach.advance(speed, dt);
             distance = Math.min(route.length, distance + speed * dt);
             rideRecording.update(elapsedMs, Math.min(interval, 500), distance, watts, dummyMode ? dummyPulse() : livePulse);
+            cues.advance(sections, distance, speed, segmentEvents);
             if (!demoRide) updateTrainer();
             if (distance >= route.length) {
                 finishRide();
@@ -2176,6 +2207,9 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
 
     private void resetRide() {
         pauseRide();
+        cues = new Segments.Cues();
+        celebration.dismiss();
+        segmentSounds.stopReward();
         if (savedCompleteRide()) previousRides = previousRides.withCompletedRide(finishedRide);
         finishedRide = null;
         rideSaved = false;
@@ -2245,7 +2279,7 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
                     if (isDestroyed()) return;
                     finishedRide = decision.result();
                     rideSaved = true;
-                    segmentHistory.add(sections, finishedRide);
+                    segmentHistory.add(sections, finishedRide, System.currentTimeMillis());
                     savedRideId = id;
                     feedback = "Fahrt gespeichert";
                     rideDecision = null;
@@ -3157,6 +3191,8 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
     }
 
     @Override protected void onStop() {
+        celebration.dismiss();
+        segmentSounds.silence();
         pauseRide();
         super.onStop();
     }
@@ -3167,6 +3203,7 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
     }
 
     @Override protected void onDestroy() {
+        segmentSounds.close();
         ++loadGeneration;
         startActionPulse.cancel();
         cancelWindRequest();

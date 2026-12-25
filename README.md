@@ -6,7 +6,9 @@ Android-App ab Android 12 für eigene Indoor-Routen mit dem Wahoo KICKR CORE 2 u
 
 Tippe unter **Einstellungen** auf die Profilkarte. Der grüne Haken markiert das aktive Profil. Tippe auf einen Namen, um zu wechseln, oder auf den Stift daneben, um das Profil umzubenennen. So gibst du auch dem ersten Profil „Fahrer 1“ deinen Namen. Über **Neues Profil erstellen** legst du ein weiteres Profil an und wechselst direkt dorthin. Die App merkt sich die Auswahl und zeigt den Namen unter dem Streckentitel an.
 
-Jedes Profil hat eigene Einstellungen, Touren, Favoriten, Aktivitäten, Vergleichsfahrten und Statistiken. Importiere eine gemeinsam genutzte GPX-Datei in jedem gewünschten Profil. Die Profile sind lokal und ohne Passwort für alle zugänglich, die das Gerät bedienen können. Daten aus Entwicklungsständen vor Einführung der Profile werden nicht übernommen.
+Alle Profile auf diesem Gerät teilen die Tourenbibliothek und die Segmente. Importiere eine GPX-Datei nur einmal. Auch ein später angelegtes Profil kann sie unter **Touren** öffnen. Dieselbe Datei erscheint bei erneutem Import nur einmal. Änderungen an Sprint, KOM und Zeitfahren gelten für alle Profile.
+
+Favoriten, zuletzt geöffnete und gefahrene Touren, Einstellungen, Aktivitäten, Geister, Ranglisten und Statistiken gehören zum jeweiligen Profil. Die lokalen Profile sind ohne Passwort für alle zugänglich, die das Gerät bedienen können. Die gemeinsame Bibliothek startet leer. Touren, Segmentdefinitionen und Fahrten aus den früheren Entwicklungsständen werden nicht übernommen.
 
 Beende eine laufende oder pausierte Fahrt vor dem Wechsel. Verbinde Bluetooth-Geräte danach erneut.
 
@@ -25,9 +27,17 @@ Etwa zwei Minuten vor einer Wertung erscheint unter der Karte oder 3D-Ansicht ei
 
 Bei Strecken mit Höhenwerten schlägt die App automatisch grüne Sprints und rote KOMs vor. Ein Sprint ist 250 m lang und bleibt in jedem 50-m-Abschnitt zwischen −2 und +2 % Steigung. Zwischen Sprintstarts liegen mindestens 5 km. Für eine Bergwertung muss ein erkannter Anstieg mindestens 300 m lang und im Schnitt mindestens 3,5 % steil sein. Zwischen vorgeschlagenen Bergwertungen bleiben mindestens 400 m frei.
 
-Tippe vor der Fahrt am Höhenprofil auf **Segmente**. Wähle eine Wertung zum Ändern oder Löschen oder erstelle über **+ Neu** eine eigene, auch ohne Höhendaten. Wähle Sprint, KOM oder Zeitfahren. Tippe im Profil erst den Start, dann das Ziel an oder gib die Positionen in Metern ab Streckenbeginn ein. Wertungen müssen mindestens 20 m lang sein und dürfen sich weder überschneiden noch GPX-Lücken überqueren. Die Auswahl wird für dieses Profil und diese Strecke gespeichert. **Automatik** ersetzt nach Bestätigung alle eigenen Wertungen durch neue Vorschläge.
+Tippe vor der Fahrt am Höhenprofil auf **Segmente**. Wähle eine Wertung zum Ändern oder Löschen oder erstelle über **+ Neu** eine eigene, auch ohne Höhendaten. Wähle Sprint, KOM oder Zeitfahren. Tippe im Profil erst den Start, dann das Ziel an oder gib die Positionen in Metern ab Streckenbeginn ein. Wertungen müssen mindestens 20 m lang sein und dürfen sich weder überschneiden noch GPX-Lücken überqueren. Die Auswahl wird für alle Profile dieser Installation auf dieser Strecke gespeichert. **Automatik** ersetzt nach Bestätigung alle eigenen Wertungen durch neue Vorschläge.
 
 Der Geist startet bei jeder Wertung gleichzeitig mit dir. Die Einstellung für die letzte oder schnellste Fahrt gilt innerhalb einer Wertung für die letzte oder schnellste **Segmentzeit**. Ein lila Punkt im Balken zeigt die Position des Geists, der Text deinen zeitlichen Vorsprung oder Rückstand. Die App berechnet die Zeiten aus gespeicherten Fahrtspuren, auch rückwirkend für geänderte Segmente und vollständig gefahrene Abschnitte einer Teilfahrt. Bei älteren oder stark verdichteten Spuren sind die Zeiten Näherungen. Pausenzeiten zählen wie bei der übrigen Fahrt nicht mit.
+
+### Segmenttöne und persönliche Rangliste
+
+Vor dem Start hörst du bei genügend Anlauf drei kurze Pieptöne. Ein längeres Signal markiert den Start und ein Kameraverschluss das Ziel. Unter **Einstellungen → Anzeige und Ton → Segmenttöne** kannst du die Töne für dein Profil ausschalten.
+
+Nach dem Ziel zeigt die App vier Sekunden lang deine Zeit und anschließend acht Sekunden lang die Rangliste. Die aktuelle Fahrt ist mit **Jetzt** markiert. Du siehst maximal fünf Zeiten, darunter immer den ersten Platz und deine aktuelle Platzierung. Bei einem direkt folgenden Segment hat der nächste Start Vorrang. Die aktuelle Zeit bleibt nur erhalten, wenn du die Fahrt speicherst.
+
+Für die Rangliste zählen die letzten 90 Tage und zusätzlich deine Allzeitbestzeit, falls sie älter ist. Ältere Fahrten bleiben gespeichert. Gleiche Zeiten auf eine Zehntelsekunde teilen sich den Platz. Eine erste Fahrt setzt die Vergleichszeit. Bei einer neuen Allzeitbestzeit gibt es goldenes Konfetti und einen Pokal. Verbesserst du deine bisherige Zeit aus den letzten 90 Tagen, während ein älterer Rekord schneller ist, gibt es buntes Konfetti. Beide Rekorde begleitet eine kurze Fanfare.
 
 ### Höhenprofil und 3D
 
@@ -55,7 +65,7 @@ Im **Fahrtergebnis** stehen die Leistungswerte neben den bis dahin besten Werten
 
 Wische im **Fahrtergebnis** seitlich oder tippe oben auf **Übersicht**, **Leistung** oder **Herzfrequenz**. Unter **Leistung** findest du die Zeit pro Wattbereich. Unter **Herzfrequenz** stehen Durchschnitts- und Maximalpuls sowie die Zeit pro Pulsbereich. Tippe auf einen Balken, um Dauer und Anteil an der jeweiligen Messzeit zu sehen. Eingerichtete Zonen erscheinen als farbiger Hintergrund und mit Dauer und Anteil unter dem Diagramm. Die App speichert die Verteilungen mit den Zonengrenzen vom Fahrtstart. Bei älteren Fahrten steht weiterhin der gespeicherte Durchschnittspuls zur Verfügung.
 
-Unter **Einstellungen → Anzeige → Geist anzeigen** kannst du **Letzte Fahrt** oder **Schnellste Fahrt** wählen. Der Geist zeigt die Position dieser Fahrt zur gleichen Fahrzeit. Auf der Karte erscheint er als violetter Punkt, in der 3D-Ansicht als violetter Radfahrer auf der Strecke vor dir. Für den Geist zählen die gespeicherten Fahrten bis ins Ziel auf der aktuell geöffneten Strecke. Im Ziel werden Fahrzeit, Durchschnittsleistung und durchschnittlicher Puls mit der letzten Fahrt verglichen. Die Hintergrundkarte lädt sichtbare Kartenkacheln über das Internet.
+Unter **Einstellungen → Anzeige und Ton → Geist anzeigen** kannst du **Letzte Fahrt** oder **Schnellste Fahrt** wählen. Der Geist zeigt die Position dieser Fahrt zur gleichen Fahrzeit. Auf der Karte erscheint er als violetter Punkt, in der 3D-Ansicht als violetter Radfahrer auf der Strecke vor dir. Für den Geist zählen die gespeicherten Fahrten bis ins Ziel auf der aktuell geöffneten Strecke. Im Ziel werden Fahrzeit, Durchschnittsleistung und durchschnittlicher Puls mit der letzten Fahrt verglichen. Die Hintergrundkarte lädt sichtbare Kartenkacheln über das Internet.
 
 Bei einem Zwift Ride V2 ab Firmware 1.3 kann es nötig sein, die Lenkerknöpfe zuerst in der Zwift-App zu verbinden. Danach Zwift schließen und erneut in GPX Ride suchen. [BikeControl – Hinweise zum Zwift Ride V2](https://bikecontrol.app/blog/zwift-click-v2-with-other-trainer-apps/)
 
