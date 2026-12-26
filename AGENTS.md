@@ -20,8 +20,9 @@ Die Java-Dateien liegen unter [app/src/main/java/de/gpxride](app/src/main/java/d
 - Für importierte GPX-Dateien plant `GeneratedRoadScenes.java` überlappende Abschnitte im Hintergrund. `LocalRoadData.java` lädt europäische OSM-Auszüge und Mapterhorn-Höhenkacheln (WebP, 512 Pixel, Zoom 14, ersatzweise 12, Fernbereich 10) und verwaltet den Android-Cache. `LocalRoadScene.java` baut die Geometrie in Metern, `LocalRoadMesh.java` schreibt sie als GLB für Filament. `OfflineRoadJob.java` bereitet alle Abschnitte importierter Touren vor. Fertige GLBs liegen dauerhaft unter `files/road-scenes`, temporäre Quelldaten unter `cache/road-scenes`. Der Datenabruf, Modellbau und Cache gehören zum Trainer-Build und zum Dummy. Solange kein Modell zur Position vorliegt, läuft die Fahrt auf der Karte weiter.
 - `RideRecording.java` zeichnet Fahrtdaten auf. `RouteLibrary.java` verwaltet GPX-Dateien und Fahrten lokal. Bei Änderungen am SQLite-Schema alte Fahrten per Migration weiter unterstützen. Leistungs- und Pulsdiagramme verwenden gespeicherte Messzeiten und die beim Fahrtstart gültigen Zonen. Alte Fahrten können nur den Durchschnittspuls enthalten.
 
-## Stand vom 25.12.2026
+## Stand vom 26.12.2026
 
+- Das Handy-Release **0.1.13** ermöglicht das Löschen importierter Strecken unter **Touren**. Gespeicherte Fahrten und Statistiken bleiben erhalten. GPX-World-Import und Werne in 3D sind nur im Dummy verfügbar.
 - Das Handy-Release **0.1.12** bevorzugt Gebäude entlang der GPX-Strecke und schlägt Sprints frühestens ab Kilometer 2,5 vor. Offline-Modelle aus 0.1.11 müssen neu vorbereitet werden.
 - Das Handy-Release **0.1.11** ergänzt den optionalen 3D-Vollbildmodus im Querformat, einen neuen Segmentstartton und die Offline-Vorbereitung importierter 3D-Strecken. Die Vollbildauswahl wird je Fahrer gespeichert.
 - Mit **0.1.10** kamen Zielbögen und Fahrten im Hintergrund.

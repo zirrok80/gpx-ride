@@ -87,7 +87,7 @@ try {
     [void] $manifest.manifest.application.SetAttribute('label', 'http://schemas.android.com/apk/res/android', $appLabel)
     $manifest.Save($manifestPath)
     $linkOptions = @('link', '--manifest', $manifestPath, '-I', $androidJar,
-        '--version-code', '13', '--version-name', '0.1.12', '-o', $unaligned)
+        '--version-code', '14', '--version-name', '0.1.13', '-o', $unaligned)
     if (!$TrainerOnly) { $linkOptions += @('-A', (Join-Path $PSScriptRoot 'app/src/demo/assets')) }
     Invoke-Tool $aapt ($linkOptions + $resources)
     Invoke-Tool $jar @('--update', '--file', $unaligned, '-C', $dex, 'classes.dex')
