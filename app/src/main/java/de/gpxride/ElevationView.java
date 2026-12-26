@@ -94,6 +94,11 @@ final class ElevationView extends View {
     void route(Route value) {
         route = value;
         distance = 0;
+        if (value == null) {
+            pins.clear();
+            invalidate();
+            return;
+        }
         min = Double.POSITIVE_INFINITY;
         max = Double.NEGATIVE_INFINITY;
         for (Route.Point point : route.points) {

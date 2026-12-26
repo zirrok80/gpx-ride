@@ -9,18 +9,36 @@ import android.widget.FrameLayout;
 import java.io.File;
 
 final class RoadView extends FrameLayout {
-    enum PreparedScene {
-        FREIBURG("freiburg", "Freiburg in 3D", 47.99535, 7.837275),
-        EBRINGEN("ebringen", "Bergstrecke in 3D", 47.9533, 7.7874);
+    static final class PreparedScene {
+        static final PreparedScene
+        FREIBURG = new PreparedScene("freiburg", "Freiburg in 3D", 47.99535, 7.837275),
+        EBRINGEN = new PreparedScene("ebringen", "Bergstrecke in 3D", 47.9533, 7.7874),
+        WERNE = new PreparedScene("werne", "Werne in 3D", 51.674508, 7.640546);
 
+        static final java.util.List<PreparedScene> EXAMPLES = java.util.List.of(FREIBURG, EBRINGEN, WERNE);
+        final File folder;
         final String directory, title;
         final double originLat, originLon;
 
         PreparedScene(String directory, String title, double originLat, double originLon) {
+            folder = null;
             this.directory = directory;
             this.title = title;
             this.originLat = originLat;
             this.originLon = originLon;
+        }
+
+        PreparedScene(File folder, String title) {
+            this.folder = folder;
+            this.directory = folder.getName();
+            this.title = title;
+            originLat = originLon = 0;
+        }
+
+        boolean studio() { return this == WERNE || folder != null; }
+        java.io.InputStream openRoute(Context context) throws java.io.IOException {
+            return folder == null ? context.getAssets().open(asset("route.gpx"))
+                : new java.io.FileInputStream(new File(folder,"route.gpx"));
         }
 
         String asset(String file) { return directory + "/" + file; }
@@ -33,6 +51,7 @@ final class RoadView extends FrameLayout {
         boolean ready();
         boolean covers(double meters);
         boolean replaceModel(Model replacement);
+        void preload(Model upcoming);
         void segments(java.util.List<Segments.Section> sections);
         void close();
     }
@@ -125,10 +144,11 @@ final class RoadView extends FrameLayout {
 
     void route(Route selected, PreparedScene prepared, boolean generate) {
         closeScene();
-        generated.route(generate ? selected : null);
+        if (prepared != null && prepared.studio()) generated.openStudio(selected, prepared);
+        else generated.route(generate ? selected : null);
         route = selected;
         preparedScene = prepared;
-        model = prepared != null && FilamentRoadScene.available(getContext(), prepared)
+        model = prepared != null && !prepared.studio() && FilamentRoadScene.available(getContext(), prepared)
             ? new Model(prepared.asset("model.glb"), null, prepared.originLat,
             prepared.originLon, 0, selected.length, null, PREPARED_VIEW_DISTANCE) : null;
         comparison(Double.NaN);
@@ -168,6 +188,7 @@ final class RoadView extends FrameLayout {
         return true;
     }
 
+    boolean studioRoute() { return preparedScene != null && preparedScene.studio(); }
     boolean preparedRoute() { return preparedScene != null; }
     boolean available() { return model != null || ready(); }
     boolean ready() { return scene != null && scene.ready() && scene.covers(distance); }
@@ -208,6 +229,7 @@ final class RoadView extends FrameLayout {
         updatedAt = now;
         running = active;
         generated.progress(meters);
+        if (scene != null && isShown()) scene.preload(generated.upcoming());
         if (wasReady != ready()) refreshScene();
     }
 

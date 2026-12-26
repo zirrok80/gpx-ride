@@ -166,6 +166,27 @@ final class RouteLibrary extends SQLiteOpenHelper {
         return entries;
     }
 
+    boolean hasRoute(String id) {
+        try (Cursor row = getReadableDatabase().rawQuery("SELECT 1 FROM routes WHERE id = ?", new String[]{id})) {
+            return row.moveToFirst();
+        }
+    }
+
+    void deleteRoute(String id) throws IOException {
+        File file = routeFile(id);
+        SQLiteDatabase db = getWritableDatabase();
+        db.beginTransaction();
+        try {
+            // Activities stay keyed by the GPX digest, including after a later reimport.
+            db.delete("favorites", "route_id = ?", new String[]{id});
+            db.delete("routes", "id = ?", new String[]{id});
+            Files.deleteIfExists(file.toPath());
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+        }
+    }
+
     void setFavorite(String id, boolean favorite) {
         SQLiteDatabase db = getWritableDatabase();
         if (favorite) {

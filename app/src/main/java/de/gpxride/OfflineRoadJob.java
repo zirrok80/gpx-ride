@@ -67,7 +67,7 @@ public final class OfflineRoadJob extends JobService {
         entries.sort(java.util.Comparator.comparing(entry -> !entry.id().equals(priority)));
         SharedPreferences progress = status(this);
         boolean retry = false;
-        for (var entry : entries) {
+        routes: for (var entry : entries) {
             LocalRoadData.interrupted();
             String id = entry.id();
             String key = "saved-" + id;
@@ -78,17 +78,18 @@ public final class OfflineRoadJob extends JobService {
             try {
                 route = library.load(id);
             } catch (Exception error) {
-                progress.edit().putString(id, "3D · GPX nicht lesbar").apply();
+                publish(library, id, progress.edit().putString(id, "3D · GPX nicht lesbar"));
                 continue;
             }
             boolean unavailable = false;
             for (int i = saved.nextClearBit(0); i < total; i = saved.nextClearBit(i + 1)) {
                 LocalRoadData.interrupted();
                 try {
-                    if (GeneratedRoadScenes.section(this, route, i) != null) saved.set(i);
+                    if (!library.hasRoute(id)) continue routes;
+                    if (GeneratedRoadScenes.section(this, route, i, () -> library.hasRoute(id)) != null) saved.set(i);
                     else unavailable = true;
                 } catch (LocalRoadScene.LowStorage full) {
-                    progress.edit().putString(id, "3D · Speicherplatz fehlt").apply();
+                    publish(library, id, progress.edit().putString(id, "3D · Speicherplatz fehlt"));
                     return true;
                 } catch (Exception error) {
                     LocalRoadData.interrupted();
@@ -101,11 +102,19 @@ public final class OfflineRoadJob extends JobService {
                     if (unavailable) label += " · Kartendaten fehlen";
                     else if (count < total) label += " · erneuter Versuch";
                 }
-                progress.edit().putString(key, Base64.getEncoder().encodeToString(saved.toByteArray()))
-                    .putString(id, label).apply();
+                publish(library, id, progress.edit().putString(key, Base64.getEncoder().encodeToString(saved.toByteArray()))
+                    .putString(id, label));
             }
         }
         return retry;
+    }
+
+    private static synchronized void publish(RouteLibrary library, String id, SharedPreferences.Editor update) {
+        if (library.hasRoute(id)) update.apply();
+    }
+
+    static synchronized void forget(Context context, String id) {
+        status(context).edit().remove(id).remove("saved-" + id).apply();
     }
 
     @Override public boolean onStopJob(JobParameters params) {

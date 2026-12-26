@@ -123,7 +123,9 @@ final class RouteMap extends View {
     void route(Route selected) {
         route = selected;
         distance = 0;
-        position = selected.at(0);
+        position = selected == null ? null : selected.at(0);
+        section = null;
+        invalidate();
         comparisonPosition = null;
         fit();
     }

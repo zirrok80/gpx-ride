@@ -89,6 +89,8 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
     private static final String[] WIND_DIRECTIONS = {"Norden", "Nordosten", "Osten", "Südosten",
         "Süden", "Südwesten", "Westen", "Nordwesten"};
     private static final int PICK_GPX = 1;
+    private static final int PICK_WORLD = 4;
+    private LinearLayout studioRows, libraryActions;
     private static final int BT_PERMISSION = 2;
     private static final int ENABLE_BT = 3;
     private static final long HEART_RATE_TIMEOUT_MS = 5_000;
@@ -904,7 +906,17 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         settingsScroll.setPadding(settingsMargin, dp(14), settingsMargin, dp(8));
         profileScroll.setPadding(settingsMargin, dp(14), settingsMargin, dp(8));
         displayScroll.setPadding(settingsMargin, dp(14), settingsMargin, dp(8));
-        libraryScroll.setPadding(settingsMargin, dp(14), settingsMargin, dp(92));
+        libraryScroll.setPadding(settingsMargin, dp(14), settingsMargin, dp(dummyMode ? 8 : 92));
+        if (dummyMode) {
+            libraryActions.setPadding(settingsMargin, dp(10), settingsMargin, dp(14));
+            boolean stack = configuration.screenWidthDp < 44 + 352 * configuration.fontScale;
+            libraryActions.setOrientation(stack ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
+            for (int i = 0; i < libraryActions.getChildCount(); i++) {
+                var layout = stack ? top(-1, -2, i * 8) : new LinearLayout.LayoutParams(0, -2, 1);
+                if (!stack && i > 0) layout.setMarginStart(dp(10));
+                libraryActions.getChildAt(i).setLayoutParams(layout);
+            }
+        }
         heartRateEditor.scroll.setPadding(settingsMargin, dp(14), settingsMargin, dp(8));
         powerZoneEditor.scroll.setPadding(settingsMargin, dp(14), settingsMargin, dp(8));
         resultPage.setPadding(settingsMargin, 0, settingsMargin, 0);
@@ -959,7 +971,7 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
 
     private void openPreparedPreview(RoadView.PreparedScene preview) {
         loadRoute(() -> {
-            try (InputStream input = getAssets().open(preview.asset("route.gpx"))) {
+            try (InputStream input = preview.openRoute(this)) {
                 return new RouteLibrary.Imported(preview.rideId(), Route.read(input, preview.title));
             }
         }, false, preview);
@@ -1115,6 +1127,17 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         return page;
     }
 
+    private Button importButton(String label, View.OnClickListener action) {
+        Button add = button(label, true, action);
+        add.setCompoundDrawablesWithIntrinsicBounds(RideIcon.ADD.draw(dp(dummyMode ? 20 : 22), BACKGROUND), null, null, null);
+        add.setCompoundDrawablePadding(dp(dummyMode ? 5 : 8));
+        add.setPadding(dp(dummyMode ? 6 : 16), 0, dp(dummyMode ? 6 : 19), 0);
+        add.setMinHeight(dp(56));
+        add.setElevation(dp(6));
+        add.setTextSize(dummyMode ? 14 : 15);
+        return add;
+    }
+
     private void createLibrary() {
         libraryPage = createSubpage("Tourenbibliothek", "Zurück zur Fahrt");
         libraryScroll = new ScrollView(this);
@@ -1122,24 +1145,36 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         FrameLayout panel = new FrameLayout(this);
         libraryPage.addView(panel, new LinearLayout.LayoutParams(-1, 0, 1));
         panel.addView(libraryScroll, new FrameLayout.LayoutParams(-1, -1));
-        Button add = button("GPX importieren", true, v -> chooseGpx());
-        add.setCompoundDrawablesWithIntrinsicBounds(RideIcon.ADD.draw(dp(22), BACKGROUND), null, null, null);
-        add.setCompoundDrawablePadding(dp(8));
-        add.setPadding(dp(16), 0, dp(19), 0);
-        add.setElevation(dp(6));
-        add.setTextSize(15);
-        var position = new FrameLayout.LayoutParams(-2, dp(56), Gravity.BOTTOM | Gravity.END);
-        position.bottomMargin = dp(14);
-        position.setMarginEnd(dp(6));
-        panel.addView(add, position);
+        Button add = importButton("GPX importieren", v -> chooseGpx());
+        if (dummyMode) {
+            libraryActions = row();
+            libraryActions.setBaselineAligned(false);
+            libraryActions.addView(add);
+            libraryActions.addView(importButton("GPX World importieren", v -> {
+                if (importing) return;
+                pauseRide();
+                startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*")
+                    .addCategory(Intent.CATEGORY_OPENABLE), PICK_WORLD);
+            }));
+            libraryPage.addView(libraryActions, new LinearLayout.LayoutParams(-1, -2));
+        } else {
+            var position = new FrameLayout.LayoutParams(-2, dp(56), Gravity.BOTTOM | Gravity.END);
+            position.bottomMargin = dp(14);
+            position.setMarginEnd(dp(6));
+            panel.addView(add, position);
+        }
         LinearLayout content = column();
         libraryScroll.addView(content);
         if (dummyMode) {
             LinearLayout demos = section(content, "3D-TESTSTRECKEN");
-            for (var preview : RoadView.PreparedScene.values()) {
+            for (var preview : RoadView.PreparedScene.EXAMPLES) {
                 if (demos.getChildCount() > 0) demos.addView(metricRule(), start(-1, 1, 54));
                 option(demos, RideIcon.ROUTE, preview.title, null, v -> openPreparedPreview(preview));
             }
+        }
+        if (dummyMode) {
+            studioRows = column();
+            content.addView(studioRows);
         }
         libraryRows = column();
         content.addView(libraryRows, top(-1, -2, 12));
@@ -1152,18 +1187,30 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
     }
 
     private void refreshLibrary() {
-        fileReader.execute(() -> {
-            try {
-                List<RouteLibrary.Entry> entries = library.entries();
-                ui.post(() -> {
-                    if (visibleSubpage == libraryPage && !isDestroyed()) showLibraryEntries(entries);
-                });
-            } catch (RuntimeException e) {
-                ui.post(() -> {
-                    if (visibleSubpage == libraryPage && !isDestroyed()) toast("Tourenbibliothek konnte nicht geladen werden.");
-                });
-            }
-        });
+        fileReader.execute(this::readLibrary);
+    }
+
+    private void readLibrary() {
+        try {
+            List<RouteLibrary.Entry> entries = library.entries();
+            var worlds = dummyMode ? StudioPackage.list(this) : List.<RoadView.PreparedScene>of();
+            ui.post(() -> {
+                if (visibleSubpage != libraryPage || isDestroyed()) return;
+                if (dummyMode) {
+                    studioRows.removeAllViews();
+                    var studio = worlds.isEmpty() ? null : section(studioRows, "GPX WORLD STUDIO");
+                    for (var world : worlds) {
+                        if (studio.getChildCount() > 0) studio.addView(metricRule(), start(-1, 1, 54));
+                        option(studio, RideIcon.ROUTE, world.title, null, v -> openPreparedPreview(world));
+                    }
+                }
+                showLibraryEntries(entries);
+            });
+        } catch (RuntimeException e) {
+            ui.post(() -> {
+                if (visibleSubpage == libraryPage && !isDestroyed()) toast("Tourenbibliothek konnte nicht geladen werden.");
+            });
+        }
     }
 
     private final SharedPreferences.OnSharedPreferenceChangeListener offlineListener = (preferences, id) -> {
@@ -1244,11 +1291,128 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
                     }
                 });
             });
-            var star = start(dp(48), dp(48), 2);
-            star.gravity = Gravity.TOP;
-            card.addView(favorite, star);
+            LinearLayout actions = column();
+            actions.addView(favorite, top(dp(48), dp(48), 0));
+            Button remove = button("", false, v -> confirmRouteDeletion(entry));
+            remove.setBackground(new RippleDrawable(ColorStateList.valueOf(0x22ffffff), null, shape(INK, 24, 0)));
+            remove.setForegroundGravity(Gravity.CENTER);
+            remove.setForeground(RideIcon.DELETE.draw(dp(20), DIM));
+            remove.setContentDescription("Strecke löschen: " + entry.name());
+            remove.setTooltipText("Strecke löschen");
+            actions.addView(remove, top(dp(48), dp(48), 0));
+            card.addView(actions, start(dp(48), -2, 2));
             libraryRows.addView(card, top(-1, -2, 7));
         }
+    }
+
+    private void confirmRouteDeletion(RouteLibrary.Entry entry) {
+        if (importing || savingResult || rideDecision != null) {
+            toast("Bitte warte, bis der aktuelle Vorgang abgeschlossen ist.");
+            return;
+        }
+        if (entry.id().equals(routeId) && (running || elapsedMs > 0 && !rideSaved)) {
+            toast("Beende zuerst die Fahrt und speichere oder verwirf sie.");
+            return;
+        }
+        AlertDialog dialog = new AlertDialog.Builder(this)
+            .setTitle("„" + entry.name() + "“ löschen?")
+            .setMessage("Die Strecke, ihre Segmente und Favoriten werden für alle Profile auf diesem Gerät entfernt."
+                + "\n\nGespeicherte Fahrten, Statistiken und die ursprüngliche GPX-Datei bleiben erhalten.")
+            .setNegativeButton("Abbrechen", null)
+            .setPositiveButton("Löschen", null).create();
+        showSheet(dialog);
+        Button confirm = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
+        confirm.setTextColor(0xffff8585);
+        confirm.setOnClickListener(v -> {
+            if (importing || rideDecision != null || savingResult) {
+                dialog.dismiss();
+                return;
+            }
+            dialog.setCancelable(false);
+            confirm.setEnabled(false);
+            confirm.setText("Lösche …");
+            dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setEnabled(false);
+            boolean selected = entry.id().equals(routeId);
+            if (selected) {
+                roadMode = false;
+                road.route(null, null, false);
+            }
+            fileReader.execute(() -> deleteRoute(entry.id(), selected, dialog));
+        });
+    }
+
+    private void deleteRoute(String id, boolean selected, AlertDialog dialog) {
+        Route deleted = null;
+        try {
+            deleted = library.load(id);
+        } catch (Exception unreadable) {
+            // A missing or damaged GPX must still be removable from the library.
+            android.util.Log.w("GPXRide", "Cannot identify offline sections", unreadable);
+        }
+        try {
+            library.deleteRoute(id);
+        } catch (IOException | RuntimeException error) {
+            android.util.Log.w("GPXRide", "Route deletion failed", error);
+            ui.post(() -> {
+                if (isDestroyed()) return;
+                dialog.dismiss();
+                if (selected && id.equals(routeId)) {
+                    road.route(route, null, true);
+                    road.segments(sections);
+                    refreshControls();
+                    refreshData();
+                }
+                toast("Strecke konnte nicht gelöscht werden.");
+            });
+            return;
+        }
+        sharedSegments.edit().remove(segmentKey(id)).apply();
+        OfflineRoadJob.forget(this, id);
+        int count = riders.getInt("count", 1);
+        for (int i = 1; i <= count; i++) {
+            var profile = getSharedPreferences("ride-" + i, MODE_PRIVATE);
+            if (id.equals(profile.getString("lastLibraryRoute", null)))
+                profile.edit().remove("lastLibraryRoute").apply();
+        }
+        // Refresh the list before scanning other GPX files for shared 3D sections.
+        readLibrary();
+        ui.post(() -> {
+            if (isDestroyed()) return;
+            dialog.dismiss();
+            if (id.equals(routeId)) clearSelectedRoute();
+            toast("Strecke gelöscht");
+        });
+        if (deleted != null) {
+            try {
+                GeneratedRoadScenes.removeUnused(this, library, deleted);
+            } catch (Exception error) {
+                android.util.Log.w("GPXRide", "Could not clean up offline sections", error);
+            }
+        }
+    }
+
+    private void clearSelectedRoute() {
+        resetRide();
+        route = null;
+        routeId = null;
+        demoRoute = false;
+        previousRides = RideRecording.PreviousRides.EMPTY;
+        ++historyGeneration;
+        sections = List.of();
+        segmentActive = false;
+        segmentBar.setVisibility(View.GONE);
+        comparisonRow.setVisibility(View.GONE);
+        climbInfo.setVisibility(View.GONE);
+        profileInfo.setText("");
+        feedback = "";
+        title.setText("");
+        updateRiderLabels();
+        map.route(null);
+        elevation.route(null);
+        hudProfile.route(null);
+        resetWind();
+        refreshControls();
+        refreshData();
     }
 
     private String riderName(int id) {
@@ -1550,6 +1714,7 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
             settingsDemo = option(app, RideIcon.ROUTE, "Demo-Strecke laden", null, v -> openDemo());
         }
         addSource(content, osmAttribution());
+        if (dummyMode) addSource(content, mapCredit("Werne · Mapzen Terrain Tiles", "https://registry.opendata.aws/terrain-tiles/"));
         addSource(content, mapCredit("3D-Gelände · Mapterhorn und Datenquellen", "https://mapterhorn.com/attribution/"));
     }
 
@@ -2333,7 +2498,31 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
 
     @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode == PICK_GPX && resultCode == RESULT_OK && data != null && data.getData() != null) {
+        if (requestCode == PICK_WORLD && dummyMode && resultCode == RESULT_OK && data != null && data.getData() != null) {
+            Uri uri = data.getData();
+            int generation = ++loadGeneration;
+            importing = true;
+            refreshControls();
+            toast("3D-Paket wird geprüft …");
+            fileReader.execute(() -> {
+                try {
+                    var world = StudioPackage.install(this, uri);
+                    ui.post(() -> {
+                        if (isDestroyed() || generation != loadGeneration) return;
+                        importing = false;
+                        refreshLibrary();
+                        openPreparedPreview(world);
+                    });
+                } catch (Exception ex) {
+                    ui.post(() -> {
+                        if (isDestroyed() || generation != loadGeneration) return;
+                        importing = false;
+                        refreshControls();
+                        toast("3D-Paket konnte nicht geladen werden. Datei und Speicherplatz prüfen.");
+                    });
+                }
+            });
+        } else if (requestCode == PICK_GPX && resultCode == RESULT_OK && data != null && data.getData() != null) {
             importRoute(data.getData(), false);
         } else if (requestCode == ENABLE_BT && resultCode == RESULT_OK) {
             showScan(pendingDevice);
@@ -2369,7 +2558,28 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         }
     }
 
+    // Keyboard navigation for the offline Studio preview in the emulator.
+    @Override public boolean onKeyDown(int keyCode, android.view.KeyEvent event) {
+        if (dummyMode && road.studioRoute() && route != null && !running && elapsedMs == 0
+                && visibleSubpage == null && !importing && event.getRepeatCount() == 0) {
+            double step = switch (keyCode) {
+                case android.view.KeyEvent.KEYCODE_PAGE_DOWN -> 420;
+                case android.view.KeyEvent.KEYCODE_PAGE_UP -> -420;
+                case android.view.KeyEvent.KEYCODE_MOVE_HOME -> -route.length;
+                case android.view.KeyEvent.KEYCODE_DPAD_RIGHT -> 50;
+                case android.view.KeyEvent.KEYCODE_DPAD_LEFT -> -50;
+                default -> 0;
+            };
+            if (step != 0) {
+                distance = Math.max(0, Math.min(route.length, distance + step));
+                refreshData();
+                return true;
+            }
+        }
+        return super.onKeyDown(keyCode, event);
+    }
     private void startRide() {
+        if (dummyMode && road.studioRoute() && elapsedMs == 0) distance = 0;
         requestWind();
         demoRide = dummyMode || !trainerReady;
         if (!demoRide && !bluetooth.start(route.grade(distance), gear, mass)) {

@@ -154,17 +154,33 @@ final class LocalRoadScene {
     private int windowsRemaining = 2400;
     private int tuftsRemaining = 1600;
 
-    static RoadView.Model generate(android.content.Context context, Route route, double start, double end) throws Exception {
+    static List<Route.Location> samples(Route route, double start, double end) {
         int count = 1 + (int) Math.ceil((end - start) / 2);
         var locations = new ArrayList<Route.Location>(count);
-        var key = ByteBuffer.allocate(Integer.BYTES + count * 2 * Double.BYTES).putInt(CACHE_VERSION);
+        for (int i = 0; i < count; i++) locations.add(route.at(start + i * (end - start) / (count - 1)));
+        return locations;
+    }
+
+    static String sceneName(List<Route.Location> locations) throws Exception {
+        var key = ByteBuffer.allocate(Integer.BYTES + locations.size() * 2 * Double.BYTES).putInt(CACHE_VERSION);
+        for (var p : locations) key.putDouble(p.lat()).putDouble(p.lon());
+        byte[] hash = MessageDigest.getInstance("SHA-256").digest(key.array());
+        var name = new StringBuilder("road-");
+        for (int i = 0; i < 16; i++) {
+            int value = Byte.toUnsignedInt(hash[i]);
+            name.append(Character.forDigit(value >>> 4, 16)).append(Character.forDigit(value & 15, 16));
+        }
+        return name + ".glb";
+    }
+
+    static RoadView.Model generate(android.content.Context context, Route route, double start, double end,
+            java.util.function.BooleanSupplier stillNeeded) throws Exception {
+        var locations = samples(route, start, end);
+        int count = locations.size();
         double lat = 0, lon = 0;
-        for (int i = 0; i < count; i++) {
-            var p = route.at(start + i * (end - start) / (count - 1));
-            locations.add(p);
+        for (var p : locations) {
             lat += p.lat();
             lon += p.lon();
-            key.putDouble(p.lat()).putDouble(p.lon());
         }
         var projection = new Projection(lat / count, lon / count);
         List<XY> points = new ArrayList<>(count);
@@ -176,18 +192,13 @@ final class LocalRoadScene {
 
         File cache = new File(context.getCacheDir(), "road-scenes");
         File offline = new File(context.getFilesDir(), "road-scenes");
-        byte[] hash = MessageDigest.getInstance("SHA-256").digest(key.array());
-        var name = new StringBuilder("road-");
-        for (int i = 0; i < 16; i++) {
-            int value = Byte.toUnsignedInt(hash[i]);
-            name.append(Character.forDigit(value >>> 4, 16)).append(Character.forDigit(value & 15, 16));
-        }
-        File file = new File(offline, name + ".glb");
+        File file = new File(offline, sceneName(locations));
         var saved = LocalRoadMesh.cachedScene(file, count * RoadView.Model.TRACK_STRIDE);
         if (saved == null) {
             // Playback can read completed sections while the job builds another one.
             BUILD.lockInterruptibly();
             try {
+                if (!stillNeeded.getAsBoolean()) return null;
                 Files.createDirectories(offline.toPath());
                 Files.createDirectories(cache.toPath());
                 saved = LocalRoadMesh.cachedScene(file, count * RoadView.Model.TRACK_STRIDE);
@@ -208,7 +219,11 @@ final class LocalRoadScene {
                             var scene = new LocalRoadScene(cache, projection, routeBounds.expand(margin),
                                 routeBounds.expand(75), points);
                             saved = new LocalRoadMesh.CachedScene(scene.alignTrack(points), scene.distantTerrain);
-                            LocalRoadData.store(file, scene.mesh.glb(saved));
+                            byte[] bytes = scene.mesh.glb(saved);
+                            synchronized (LocalRoadScene.class) {
+                                if (!stillNeeded.getAsBoolean()) return null;
+                                LocalRoadData.store(file, bytes);
+                            }
                             LocalRoadData.trim(cache, file);
                             break;
                         } catch (LocalRoadMesh.TooLarge oversized) {

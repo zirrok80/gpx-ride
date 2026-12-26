@@ -63,6 +63,10 @@ final class FilamentRoadScene implements RoadView.Scene, UiHelper.RendererCallba
     private SwapChain swapChain;
     private Surface window;
     private FilamentAsset model, pendingAsset, ghost;
+    private boolean preloading;
+    private long loadStarted, sampleStart;
+    private int sampleFrames;
+
     private RoadView.Model roadModel, pendingModel, renderedModel;
     private RoadView.Track track;
     private List<Segments.Section> sections = List.of();
@@ -158,11 +162,23 @@ final class FilamentRoadScene implements RoadView.Scene, UiHelper.RendererCallba
         resources = new ResourceLoader(engine);
     }
 
+    @Override public void preload(RoadView.Model upcoming) {
+        if (preloading && pendingModel != upcoming) cancelPendingModel();
+        if (upcoming != null && pendingAsset == null && upcoming != roadModel && active) {
+            preloading = replaceModel(upcoming);
+        }
+    }
+
     @Override public boolean replaceModel(RoadView.Model replacement) {
-        if (replacement == pendingModel) return true;
+        if (replacement == pendingModel) {
+            preloading = false;
+            return true;
+        }
+        if (preloading && replacement == roadModel) return true;
         cancelPendingModel();
         if (replacement == roadModel) return true;
         try {
+            loadStarted = android.os.SystemClock.elapsedRealtime();
             pendingAsset = assets.createAsset(modelData(texture.getContext(), replacement));
             if (pendingAsset == null || !resources.asyncBeginLoad(pendingAsset)) throw new IOException("Invalid road model.");
             pendingModel = replacement;
@@ -175,6 +191,7 @@ final class FilamentRoadScene implements RoadView.Scene, UiHelper.RendererCallba
     }
 
     private void cancelPendingModel() {
+        preloading = false;
         if (pendingAsset == null) return;
         resources.asyncCancelLoad();
         assets.destroyAsset(pendingAsset);
@@ -183,9 +200,14 @@ final class FilamentRoadScene implements RoadView.Scene, UiHelper.RendererCallba
     }
 
     private void updateModel() {
-        if (pendingAsset == null) return;
+        if (pendingAsset == null || (preloading && loadStarted == 0)) return;
         resources.asyncUpdateLoad();
         if (resources.asyncGetLoadProgress() < 1) return;
+        if (loadStarted != 0 && pendingModel.asset() != null && pendingModel.asset().startsWith("werne/")) {
+            Log.i("StudioRide", pendingModel.asset() + " loadedMs=" + (android.os.SystemClock.elapsedRealtime()-loadStarted));
+            loadStarted = 0;
+        }
+        if (preloading) return;
 
         // Keep the current entities and surface until the replacement is ready to render.
         if (model != null) {
@@ -305,8 +327,22 @@ final class FilamentRoadScene implements RoadView.Scene, UiHelper.RendererCallba
         }
         renderer.render(view);
         renderer.endFrame();
-        lastFrameAt = frameTime;
         stalledAt = 0;
+        if (roadModel.asset() != null && roadModel.asset().startsWith("werne/")) {
+            if (modelChanged) Log.i("StudioRide", "visible " + roadModel.asset() + " at " + meters);
+            if (modelChanged || meters == renderedMeters || frameTime-lastFrameAt > 500_000_000L) {
+                sampleStart = frameTime;
+                sampleFrames = 0;
+            } else {
+                sampleFrames++;
+            }
+            if (frameTime-sampleStart >= 3_000_000_000L) {
+                Log.i("StudioRide", "movingFps=" + (sampleFrames*1e9/(frameTime-sampleStart)));
+                sampleStart = frameTime;
+                sampleFrames = 0;
+            }
+        }
+        lastFrameAt = frameTime;
         renderedModel = roadModel;
         renderedMeters = meters;
         renderedGhostMeters = ghostMeters;

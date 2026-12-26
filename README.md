@@ -21,6 +21,8 @@ Beende eine laufende oder pausierte Fahrt vor dem Wechsel. Verbinde Bluetooth-Ge
 
 Komoot-Strecken werden als GPX-Datei importiert. Komoot verlangt für den Export eine freigeschaltete Startregion. Importierte GPX-Dateien werden lokal in der **Tourenbibliothek** gespeichert. Unter **Touren** zeigt jede importierte Strecke ihren Verlauf und bei vorhandenen Höhendaten ein kleines Höhenprofil. Tippe auf die Karte, um die Strecke zu öffnen, oder auf den Stern, um sie als Favorit zu markieren. Über den grünen Plus-Button unten rechts importierst du weitere GPX-Dateien.
 
+**Strecke löschen** · Tippe unter **Touren** auf den Papierkorb unter dem Stern und bestätige mit **Löschen**. Damit entfernst du die importierte Strecke, ihre Segmente und Favoriten für alle Profile auf dem Gerät. Beende eine laufende oder pausierte Fahrt auf dieser Strecke zuerst. Die ursprüngliche GPX-Datei, gespeicherte Fahrten und Statistiken bleiben erhalten. Importierst du dieselbe unveränderte Datei wieder, erscheinen die früheren Fahrten erneut unter **Aktivitäten**.
+
 ### Sprints, KOMs und Zeitfahren
 
 Etwa zwei Minuten vor einer Wertung erscheint unter der Karte oder 3D-Ansicht eine Zeile mit dem Segmentnamen und der geschätzten Zeit bis zum Start. Die Schätzung folgt dem über etwa drei Sekunden geglätteten Fahrtempo. Bei Stillstand oder Pause verschwindet die Vorschau. Auf der Karte markieren **S** und **Z** die Grenzen. Im Höhenprofil zeigen Pins die kommenden Starts in der Gesamtansicht und im 1-km-Ausschnitt. Grün steht für Sprint, Rot für KOM und Blau für Zeitfahren. Der nächste Pin ist größer. Sobald du den Start passiert hast, verschwindet er. Tippe auf einen Pin, um die Segmentdetails zu öffnen. Die letzten zehn Sekunden vor dem Start sind farblich hervorgehoben. Während der Wertung siehst du die verbleibenden Meter, die laufende Zeit und deinen Fortschritt. Im Fahrtergebnis stehen alle vollständig gefahrenen Wertungen.
@@ -88,6 +90,8 @@ Unter Windows startet dieses Kommando die Test-App im Android-Emulator. Es baut 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\run-dummy.ps1
 ```
+
+Unter **Touren → GPX World importieren** öffnet der Dummy eigene .gpxworld-Dateien der Version 1. Die Pakete werden lokal entpackt und bleiben unter GPX World Studio verfügbar. Die eingebaute Teststrecke **Werne in 3D** ist unabhängig davon. Die 3D-Fahrt funktioniert offline. Für neue Pakete ist kein APK-Bau nötig.
 
 In **GPX Ride Dummy** kann die Beispielstrecke oder eine beliebige GPX-Datei als Testfahrt gestartet werden. Fahrdaten, Puls und Gangwechsel sind simuliert. Mit **-Gpx** kann das Skript eine Datei in den Emulatorordner **Downloads / GPX-Ride** kopieren. **-Avd** wählt ein bestimmtes virtuelles Gerät.
 

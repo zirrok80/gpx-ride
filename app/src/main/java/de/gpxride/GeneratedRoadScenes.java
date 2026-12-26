@@ -29,6 +29,37 @@ final class GeneratedRoadScenes {
     private final Set<Integer> unavailable = new HashSet<>();
     private final Map<Integer, Long> retryAt = new HashMap<>();
     private Route route;
+    private StudioWorld studio;
+    private boolean studioRoute;
+
+    void openStudio(Route next, RoadView.PreparedScene preview) {
+        route(next);
+        studioRoute = true;
+        int token = generation;
+        pending = worker.submit(() -> {
+            try {
+                StudioWorld result = StudioWorld.read(context, preview, next);
+                ui.post(() -> {
+                    if (generation != token) return;
+                    studio = result;
+                    pending = null;
+                    progress(distance);
+                });
+            } catch (Exception error) {
+                Log.w("GPXRide", "Studio package unavailable", error);
+                ui.post(() -> {
+                    if (generation == token) {
+                        pending = null;
+                        onChange.accept(null);
+                    }
+                });
+            }
+        });
+    }
+
+    RoadView.Model upcoming() {
+        return studio == null ? null : studio.ahead(distance);
+    }
     private Future<?> pending;
     private int generation;
     private RoadView.Model selected;
@@ -42,6 +73,8 @@ final class GeneratedRoadScenes {
 
     void route(Route next) {
         generation++;
+        studioRoute = false;
+        studio = null;
         ui.removeCallbacks(retry);
         if (pending != null) {
             pending.cancel(true);
@@ -57,6 +90,13 @@ final class GeneratedRoadScenes {
     void progress(double meters) {
         if (route == null) return;
         distance = meters;
+        if (studioRoute) {
+            if (studio != null && selected != studio.current(meters)) {
+                selected = studio.current(meters);
+                onChange.accept(selected);
+            }
+            return;
+        }
         int last = sections(route.length) - 1;
         int current = Math.min(last, (int) (meters / SECTION_METERS));
         RoadView.Model candidate = models.get(current);
@@ -88,10 +128,38 @@ final class GeneratedRoadScenes {
         return Math.max(1, (int) Math.ceil(length / SECTION_METERS));
     }
 
-    static RoadView.Model section(Context context, Route route, int index) throws Exception {
-        double start = Math.max(0, index * SECTION_METERS - OVERLAP_METERS);
-        double end = Math.min(route.length, (index + 1) * SECTION_METERS + OVERLAP_METERS);
-        return LocalRoadScene.generate(context, route, start, end);
+    private static double start(int index) {
+        return Math.max(0, index * SECTION_METERS - OVERLAP_METERS);
+    }
+
+    private static double end(Route route, int index) {
+        return Math.min(route.length, (index + 1) * SECTION_METERS + OVERLAP_METERS);
+    }
+
+    static RoadView.Model section(Context context, Route route, int index,
+            java.util.function.BooleanSupplier stillNeeded) throws Exception {
+        return LocalRoadScene.generate(context, route, start(index), end(route, index), stillNeeded);
+    }
+
+    // Different GPX files can share individual sections or even an entire track.
+    static void removeUnused(Context context, RouteLibrary library, Route deleted) throws Exception {
+        var folder = new java.io.File(context.getFilesDir(), "road-scenes");
+        if (!folder.isDirectory()) return;
+        Set<String> obsolete = new HashSet<>();
+        for (int i = 0; i < sections(deleted.length); i++) {
+            String name = LocalRoadScene.sceneName(LocalRoadScene.samples(deleted, start(i), end(deleted, i)));
+            if (new java.io.File(folder, name).isFile()) obsolete.add(name);
+        }
+        for (var entry : library.entries()) {
+            if (obsolete.isEmpty()) return;
+            Route other = library.load(entry.id());
+            for (int i = 0; i < sections(other.length) && !obsolete.isEmpty(); i++) {
+                obsolete.remove(LocalRoadScene.sceneName(LocalRoadScene.samples(other, start(i), end(other, i))));
+            }
+        }
+        synchronized (LocalRoadScene.class) {
+            for (String name : obsolete) java.nio.file.Files.deleteIfExists(new java.io.File(folder, name).toPath());
+        }
     }
 
     private void request(int index) {
@@ -99,7 +167,7 @@ final class GeneratedRoadScenes {
         int requestedGeneration = generation;
         pending = worker.submit(() -> {
             try {
-                RoadView.Model result = section(context, requestedRoute, index);
+                RoadView.Model result = section(context, requestedRoute, index, () -> !Thread.currentThread().isInterrupted());
                 ui.post(() -> complete(requestedGeneration, index, result, false));
             } catch (Exception e) {
                 if (!Thread.currentThread().isInterrupted()) Log.w("GPXRide", "Local 3D section unavailable", e);
