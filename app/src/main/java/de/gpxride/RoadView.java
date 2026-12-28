@@ -190,6 +190,7 @@ final class RoadView extends FrameLayout {
 
     boolean studioRoute() { return preparedScene != null && preparedScene.studio(); }
     boolean preparedRoute() { return preparedScene != null; }
+    PreparedScene preparedScene() { return preparedScene; }
     boolean available() { return model != null || ready(); }
     boolean ready() { return scene != null && scene.ready() && scene.covers(distance); }
 

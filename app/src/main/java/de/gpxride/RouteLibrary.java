@@ -6,6 +6,8 @@ import android.content.res.AssetManager;
 import android.database.Cursor;
 import android.database.sqlite.SQLiteDatabase;
 import android.database.sqlite.SQLiteOpenHelper;
+import android.net.Uri;
+import android.util.Log;
 
 import java.io.File;
 import java.io.IOException;
@@ -15,6 +17,9 @@ import java.nio.file.StandardCopyOption;
 import java.security.DigestOutputStream;
 import java.security.MessageDigest;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
 import java.util.regex.Pattern;
 
@@ -22,13 +27,17 @@ final class RouteLibrary extends SQLiteOpenHelper {
     private static final long MAX_GPX_BYTES = 20 * 1024 * 1024;
     private static final Pattern ROUTE_ID = Pattern.compile("[0-9a-f]{64}");
     private static final String DEMO_ID = "demo";
+    private final Context context;
     private final File routesDirectory;
     private final AssetManager assets;
     private final String rider;
 
     record Entry(String id, String name, double meters, double climb, boolean elevation,
-                 boolean favorite, long lastRidden, byte[] preview) {}
-    record Imported(String id, Route route) {}
+                 boolean favorite, long lastRidden, byte[] preview, Long worldBytes) {}
+    record Imported(String id, Route route, RoadView.PreparedScene scene) {
+        Imported(String id, Route route) { this(id, route, null); }
+        boolean inLibrary() { return id != null && (scene == null || scene.folder != null); }
+    }
     record SavedRide(long savedAt, boolean completed, long duration, double meters,
                      Integer watts, Integer pulse, Double kilojoules, RideRecording.PowerZoneTimes powerZoneTimes,
                      PeakPower.Bests peakPower, long id, PowerDistribution powerDistribution,
@@ -37,7 +46,8 @@ final class RouteLibrary extends SQLiteOpenHelper {
                       double kilojoules, long ridesWithPower, PeakPower.Bests peaks) {}
 
     RouteLibrary(Context context, int riderId) {
-        super(context.getApplicationContext(), "gpx-ride.db", null, 1);
+        super(context.getApplicationContext(), "gpx-ride.db", null, 2);
+        this.context = context.getApplicationContext();
         rider = Integer.toString(riderId);
         routesDirectory = new File(context.getFilesDir(), "shared-routes");
         assets = context.getAssets();
@@ -51,7 +61,9 @@ final class RouteLibrary extends SQLiteOpenHelper {
                 meters REAL NOT NULL,
                 climb REAL NOT NULL,
                 elevation INTEGER NOT NULL,
-                preview BLOB NOT NULL
+                preview BLOB NOT NULL,
+                world_folder TEXT,
+                world_bytes INTEGER
             )
             """);
         db.execSQL("""
@@ -86,10 +98,39 @@ final class RouteLibrary extends SQLiteOpenHelper {
             )
             """);
         db.execSQL("CREATE INDEX rides_by_route ON rides (rider_id, route_id, id DESC)");
+        migrateLegacyWorlds(db);
     }
 
     @Override public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
-        throw new IllegalStateException("Missing GPX Ride database upgrade from " + oldVersion + " to " + newVersion);
+        if (oldVersion < 2) {
+            db.execSQL("ALTER TABLE routes ADD COLUMN world_folder TEXT");
+            db.execSQL("ALTER TABLE routes ADD COLUMN world_bytes INTEGER");
+            migrateLegacyWorlds(db);
+        }
+    }
+
+    private void migrateLegacyWorlds(SQLiteDatabase db) {
+        File[] folders = StudioPackage.root(context).listFiles((dir, name) -> ROUTE_ID.matcher(name).matches());
+        if (folders == null) return;
+        Arrays.sort(folders, Comparator.comparingLong(File::lastModified));
+        var segments = context.getSharedPreferences("shared-segments", Context.MODE_PRIVATE);
+        var migratedSegments = segments.edit();
+        for (File folder : folders) {
+            StudioPackage.Installed world;
+            try {
+                world = StudioPackage.readLegacy(context, folder);
+            } catch (Exception error) {
+                Log.w("GPXRide", "Could not migrate Studio package", error);
+                continue;
+            }
+            saveWorld(db, world);
+            StudioPackage.markMigrated(folder);
+            String previous = world.scene().rideId();
+            db.execSQL("UPDATE rides SET route_id = ? WHERE route_id = ?", new String[]{world.routeId(), previous});
+            String saved = segments.getString(previous, null);
+            if (saved != null && !segments.contains(world.routeId())) migratedSegments.putString(world.routeId(), saved);
+        }
+        migratedSegments.apply();
     }
 
     Imported importGpx(InputStream source, String fallbackName) throws Exception {
@@ -116,29 +157,62 @@ final class RouteLibrary extends SQLiteOpenHelper {
                 Files.move(temporary.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE);
             }
 
-            var values = new ContentValues();
-            values.put("id", id);
-            values.put("name", route.name);
-            values.put("preview", RoutePreview.sample(route));
-            values.put("meters", route.length);
-            values.put("climb", route.climb);
-            values.put("elevation", route.hasElevation ? 1 : 0);
-            getWritableDatabase().insertWithOnConflict("routes", null, values, SQLiteDatabase.CONFLICT_IGNORE);
+            getWritableDatabase().insertWithOnConflict("routes", null,
+                routeValues(id, route.name, route), SQLiteDatabase.CONFLICT_IGNORE);
             return new Imported(id, route);
         } finally {
             Files.deleteIfExists(temporary.toPath());
         }
     }
 
-    Route load(String id) throws Exception {
-        File file = routeFile(id);
-        String title;
-        try (var result = getReadableDatabase().rawQuery("SELECT name FROM routes WHERE id = ?", new String[] {id})) {
+    Imported importWorld(Uri uri) throws Exception {
+        synchronized (StudioPackage.class) {
+            SQLiteDatabase db = getWritableDatabase();
+            var world = StudioPackage.install(context, uri);
+            saveWorld(db, world);
+            return new Imported(world.routeId(), world.route(), world.scene());
+        }
+    }
+
+    private static ContentValues routeValues(String id, String title, Route route) {
+        var values = new ContentValues();
+        values.put("id", id);
+        values.put("name", title);
+        values.put("preview", RoutePreview.sample(route));
+        values.put("meters", route.length);
+        values.put("climb", route.climb);
+        values.put("elevation", route.hasElevation ? 1 : 0);
+        return values;
+    }
+
+    private static void saveWorld(SQLiteDatabase db, StudioPackage.Installed world) {
+        var values = routeValues(world.routeId(), world.scene().title, world.route());
+        values.put("world_folder", world.scene().directory);
+        values.put("world_bytes", world.bytes());
+        // Favorites and rides reference the stable route ID across package versions.
+        db.replaceOrThrow("routes", null, values);
+    }
+
+    Imported open(String id) throws Exception {
+        String title, folder;
+        try (var result = getReadableDatabase().rawQuery("SELECT name, world_folder FROM routes WHERE id = ?", new String[] {id})) {
             if (!result.moveToFirst()) throw new IOException("Route not in library.");
             title = result.getString(0);
+            folder = result.getString(1);
         }
-        try (InputStream input = Files.newInputStream(file.toPath())) {
-            return Route.read(input, title);
+        var scene = folder == null ? null : StudioPackage.scene(context, folder, title);
+        try (InputStream input = scene == null ? Files.newInputStream(routeFile(id).toPath()) : scene.openRoute(context)) {
+            return new Imported(id, Route.read(input, title), scene);
+        }
+    }
+
+    void removeUnusedWorlds() {
+        synchronized (StudioPackage.class) {
+            var used = new HashSet<String>();
+            try (var rows = getReadableDatabase().rawQuery("SELECT world_folder FROM routes WHERE world_folder IS NOT NULL", null)) {
+                while (rows.moveToNext()) used.add(rows.getString(0));
+            }
+            StudioPackage.removeUnused(context, used);
         }
     }
 
@@ -154,13 +228,14 @@ final class RouteLibrary extends SQLiteOpenHelper {
                 SELECT r.id, r.name, r.meters, r.climb, r.elevation,
                        f.route_id IS NOT NULL AS favorite,
                        (SELECT MAX(saved_at) FROM rides WHERE rider_id = ? AND route_id = r.id) AS last_ridden,
-                       r.preview
+                       r.preview, r.world_bytes
                 FROM routes r LEFT JOIN favorites f ON f.route_id = r.id AND f.rider_id = ?
                 ORDER BY favorite DESC, last_ridden DESC, r.name COLLATE NOCASE
                 """, new String[]{rider, rider})) {
             while (result.moveToNext()) {
                 entries.add(new Entry(result.getString(0), result.getString(1), result.getDouble(2),
-                    result.getDouble(3), result.getInt(4) != 0, result.getInt(5) != 0, result.getLong(6), result.getBlob(7)));
+                    result.getDouble(3), result.getInt(4) != 0, result.getInt(5) != 0, result.getLong(6),
+                    result.getBlob(7), result.isNull(8) ? null : result.getLong(8)));
             }
         }
         return entries;
@@ -172,15 +247,15 @@ final class RouteLibrary extends SQLiteOpenHelper {
         }
     }
 
-    void deleteRoute(String id) throws IOException {
-        File file = routeFile(id);
+    void deleteRoute(Entry entry) throws IOException {
+        String id = entry.id();
         SQLiteDatabase db = getWritableDatabase();
         db.beginTransaction();
         try {
-            // Activities stay keyed by the GPX digest, including after a later reimport.
+            // Activities remain available after reimporting the same route.
             db.delete("favorites", "route_id = ?", new String[]{id});
             db.delete("routes", "id = ?", new String[]{id});
-            Files.deleteIfExists(file.toPath());
+            if (entry.worldBytes() == null) Files.deleteIfExists(routeFile(id).toPath());
             db.setTransactionSuccessful();
         } finally {
             db.endTransaction();
@@ -331,7 +406,7 @@ final class RouteLibrary extends SQLiteOpenHelper {
         return new File(routesDirectory, id + ".gpx");
     }
 
-    private static String hex(byte[] bytes) {
+    static String hex(byte[] bytes) {
         String digits = "0123456789abcdef";
         StringBuilder text = new StringBuilder(bytes.length * 2);
         for (byte b : bytes) {

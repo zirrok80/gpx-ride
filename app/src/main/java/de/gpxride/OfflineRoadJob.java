@@ -68,6 +68,7 @@ public final class OfflineRoadJob extends JobService {
         SharedPreferences progress = status(this);
         boolean retry = false;
         routes: for (var entry : entries) {
+            if (entry.worldBytes() != null) continue;
             LocalRoadData.interrupted();
             String id = entry.id();
             String key = "saved-" + id;
@@ -76,7 +77,7 @@ public final class OfflineRoadJob extends JobService {
             if (saved.cardinality() == total) continue;
             Route route;
             try {
-                route = library.load(id);
+                route = library.open(id).route();
             } catch (Exception error) {
                 publish(library, id, progress.edit().putString(id, "3D · GPX nicht lesbar"));
                 continue;

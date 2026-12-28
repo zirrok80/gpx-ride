@@ -23,6 +23,12 @@ Komoot-Strecken werden als GPX-Datei importiert. Komoot verlangt für den Export
 
 **Strecke löschen** · Tippe unter **Touren** auf den Papierkorb unter dem Stern und bestätige mit **Löschen**. Damit entfernst du die importierte Strecke, ihre Segmente und Favoriten für alle Profile auf dem Gerät. Beende eine laufende oder pausierte Fahrt auf dieser Strecke zuerst. Die ursprüngliche GPX-Datei, gespeicherte Fahrten und Statistiken bleiben erhalten. Importierst du dieselbe unveränderte Datei wieder, erscheinen die früheren Fahrten erneut unter **Aktivitäten**.
 
+### GPX World Studio
+
+Kopiere den `.gpxworld`-Export aus GPX World Studio auf das Gerät und wähle ihn unter **Touren → GPX World importieren**. Die Strecke erscheint in der gemeinsamen Tourenbibliothek. Der Bibliothekseintrag zeigt, wie viel Platz das entpackte 3D-Modell belegt. Tippe in der Fahransicht auf **3D**, sobald die Schaltfläche verfügbar ist. Die 3D-Fahrt funktioniert offline. Trainer, Aktivitäten, Favoriten, Segmente und Geister funktionieren wie bei anderen importierten Touren.
+
+Importierst du ein neu gerendertes Paket mit derselben Fahrlinie und denselben Höhen, ersetzt es die bisherigen 3D-Daten. Fahrten, Bestzeiten und Segmentdefinitionen bleiben der Strecke zugeordnet. Eine geänderte Fahrlinie oder geänderte Höhen ergeben eine eigene Tour. Der Papierkorb entfernt auch das installierte 3D-Paket. Die Originaldatei und gespeicherte Fahrten bleiben erhalten.
+
 ### Sprints, KOMs und Zeitfahren
 
 Etwa zwei Minuten vor einer Wertung erscheint unter der Karte oder 3D-Ansicht eine Zeile mit dem Segmentnamen und der geschätzten Zeit bis zum Start. Die Schätzung folgt dem über etwa drei Sekunden geglätteten Fahrtempo. Bei Stillstand oder Pause verschwindet die Vorschau. Auf der Karte markieren **S** und **Z** die Grenzen. Im Höhenprofil zeigen Pins die kommenden Starts in der Gesamtansicht und im 1-km-Ausschnitt. Grün steht für Sprint, Rot für KOM und Blau für Zeitfahren. Der nächste Pin ist größer. Sobald du den Start passiert hast, verschwindet er. Tippe auf einen Pin, um die Segmentdetails zu öffnen. Die letzten zehn Sekunden vor dem Start sind farblich hervorgehoben. Während der Wertung siehst du die verbleibenden Meter, die laufende Zeit und deinen Fortschritt. Im Fahrtergebnis stehen alle vollständig gefahrenen Wertungen.

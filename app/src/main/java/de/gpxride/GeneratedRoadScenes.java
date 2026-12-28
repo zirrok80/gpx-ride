@@ -152,7 +152,8 @@ final class GeneratedRoadScenes {
         }
         for (var entry : library.entries()) {
             if (obsolete.isEmpty()) return;
-            Route other = library.load(entry.id());
+            if (entry.worldBytes() != null) continue;
+            Route other = library.open(entry.id()).route();
             for (int i = 0; i < sections(other.length) && !obsolete.isEmpty(); i++) {
                 obsolete.remove(LocalRoadScene.sceneName(LocalRoadScene.samples(other, start(i), end(other, i))));
             }

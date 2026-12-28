@@ -9,7 +9,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Index of a bundled Studio world. Geometry stays mapped from the APK. */
+/** Index of a Studio world. Filament loads only the required geometry sections. */
 final class StudioWorld {
     private record Part(double begin, RoadView.Model model) {}
     private final List<Part> parts = new ArrayList<>();
@@ -20,6 +20,10 @@ final class StudioWorld {
                 : new FileInputStream(new File(preview.folder,"manifest.json"))) {
             data = new JSONObject(new String(input.readAllBytes(), StandardCharsets.UTF_8));
         }
+        return read(context, preview, route, data);
+    }
+
+    static StudioWorld read(Context context, RoadView.PreparedScene preview, Route route, JSONObject data) throws Exception {
         var world = new StudioWorld();
         var path = data.getJSONArray("path");
         var origin = data.getJSONObject("origin");
