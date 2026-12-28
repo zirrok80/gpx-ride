@@ -25,7 +25,7 @@ Komoot-Strecken werden als GPX-Datei importiert. Komoot verlangt für den Export
 
 ### GPX World Studio
 
-Kopiere den `.gpxworld`-Export aus GPX World Studio auf das Gerät und wähle ihn unter **Touren → GPX World importieren**. Die Strecke erscheint in der gemeinsamen Tourenbibliothek. Der Bibliothekseintrag zeigt, wie viel Platz das entpackte 3D-Modell belegt. Tippe in der Fahransicht auf **3D**, sobald die Schaltfläche verfügbar ist. Die 3D-Fahrt funktioniert offline. Trainer, Aktivitäten, Favoriten, Segmente und Geister funktionieren wie bei anderen importierten Touren.
+Ab GPX Ride **0.1.14** kannst du den `.gpxworld`-Export aus GPX World Studio aufs Gerät kopieren und unter **Touren → GPX World importieren** auswählen. Die Strecke erscheint in der gemeinsamen Tourenbibliothek. Der Bibliothekseintrag zeigt, wie viel Platz das entpackte 3D-Modell belegt. Tippe in der Fahransicht auf **3D**, sobald die Schaltfläche verfügbar ist. Die 3D-Fahrt funktioniert offline. Trainer, Aktivitäten, Favoriten, Segmente und Geister funktionieren wie bei anderen importierten Touren.
 
 Importierst du ein neu gerendertes Paket mit derselben Fahrlinie und denselben Höhen, ersetzt es die bisherigen 3D-Daten. Fahrten, Bestzeiten und Segmentdefinitionen bleiben der Strecke zugeordnet. Eine geänderte Fahrlinie oder geänderte Höhen ergeben eine eigene Tour. Der Papierkorb entfernt auch das installierte 3D-Paket. Die Originaldatei und gespeicherte Fahrten bleiben erhalten.
 
@@ -97,7 +97,7 @@ Unter Windows startet dieses Kommando die Test-App im Android-Emulator. Es baut 
 powershell -NoProfile -ExecutionPolicy Bypass -File .\run-dummy.ps1
 ```
 
-Unter **Touren → GPX World importieren** öffnet der Dummy eigene .gpxworld-Dateien der Version 1. Die Pakete werden lokal entpackt und bleiben unter GPX World Studio verfügbar. Die eingebaute Teststrecke **Werne in 3D** ist unabhängig davon. Die 3D-Fahrt funktioniert offline. Für neue Pakete ist kein APK-Bau nötig.
+Im Dummy kannst du GPX-World-Pakete aus der Tourenbibliothek mit simulierten Fahrdaten testen. Die eingebaute Teststrecke **Werne in 3D** ist unter **3D-Teststrecken** verfügbar.
 
 In **GPX Ride Dummy** kann die Beispielstrecke oder eine beliebige GPX-Datei als Testfahrt gestartet werden. Fahrdaten, Puls und Gangwechsel sind simuliert. Mit **-Gpx** kann das Skript eine Datei in den Emulatorordner **Downloads / GPX-Ride** kopieren. **-Avd** wählt ein bestimmtes virtuelles Gerät.
 
