@@ -14,7 +14,7 @@ Beende eine laufende oder pausierte Fahrt vor dem Wechsel. Verbinde Bluetooth-Ge
 
 ## Eine Strecke fahren
 
-1. **GPX-Ride.apk** auf dem Android-Gerät installieren. Über **GPX öffnen** in der leeren Karte oder **Touren → GPX importieren** einen Export mit Höhenpunkten auswählen. Die App übernimmt GPX-Tracks und -Routen über den Android-Dateidialog.
+1. **GPX-Ride.apk** auf dem Android-Gerät installieren. Über **GPX öffnen** in der leeren Karte oder **Fahrt wählen → GPX-Tour → GPX importieren** einen Export mit Höhenpunkten auswählen. Die App übernimmt GPX-Tracks und -Routen über den Android-Dateidialog.
 2. Über das Zahnrad oben rechts die **Einstellungen** öffnen. Unter **Fahrprofil** das Gesamtgewicht von Fahrer und virtuellem Fahrrad eintragen. Das Gewicht wird beim Abschließen der Eingabe oder beim Verlassen des Felds gespeichert. Vorgabe sind 85 kg.
 3. Unter **Geräte** den Trainer aufwecken, suchen und verbinden. Danach beide Lenkerseiten aufwecken und bei **Zwift Ride** auf **Suchen** tippen. Einen Bluetooth-Pulsmesser kannst du in derselben Liste verbinden. Einen Brust- oder Armgurt dafür anlegen. Bei einer Sportuhr zuerst die Bluetooth-Pulsübertragung aktivieren. Andere Apps mit Trainersteuerung schließen.
 4. Die Fahrt über **▶** unten links in der Karte starten oder fortsetzen. Während der Fahrt kannst du dort mit **⏸** pausieren. Die linken Schaltknöpfe am Lenker schalten leichter, die rechten härter.
@@ -41,7 +41,7 @@ Der Geist startet bei jeder Wertung gleichzeitig mit dir. Die Einstellung für d
 
 ### Segmenttöne und persönliche Rangliste
 
-Vor dem Start hörst du bei genügend Anlauf drei kurze Pieptöne. Ein längeres Signal markiert den Start und ein Kameraverschluss das Ziel. Unter **Einstellungen → Anzeige und Ton → Segmenttöne** kannst du die Töne für dein Profil ausschalten.
+Vor dem Start hörst du bei genügend Anlauf drei kurze Pieptöne. Ein längeres Signal markiert den Start und ein Kameraverschluss das Ziel. Unter **Einstellungen → Anzeige und Ton → Segment- und Intervalltöne** kannst du die Töne für dein Profil ausschalten.
 
 Nach dem Ziel zeigt die App vier Sekunden lang deine Zeit und anschließend acht Sekunden lang die Rangliste. Die aktuelle Fahrt ist mit **Jetzt** markiert. Du siehst maximal fünf Zeiten, darunter immer den ersten Platz und deine aktuelle Platzierung. Bei einem direkt folgenden Segment hat der nächste Start Vorrang. Die aktuelle Zeit bleibt nur erhalten, wenn du die Fahrt speicherst.
 
@@ -85,11 +85,25 @@ Unter **Einstellungen → Anzeige und Ton → Geist anzeigen** kannst du **Letzt
 
 Bei einem Zwift Ride V2 ab Firmware 1.3 kann es nötig sein, die Lenkerknöpfe zuerst in der Zwift-App zu verbinden. Danach Zwift schließen und erneut in GPX Ride suchen. [BikeControl – Hinweise zum Zwift Ride V2](https://bikecontrol.app/blog/zwift-click-v2-with-other-trainer-apps/)
 
+## Workouts
+
+Unter **Fahrt wählen → Workout** stehen **Recovery (30 min)**, **Grundlage (45 min)** und **VO₂max (37 min)** zur Auswahl. Die Vorschau zeigt Ablauf und Zielwattwerte für die vorhandene FTP aus dem Fahrprofil. Das FTP-Feld in der Vorschau gilt für die ausgewählte Einheit.
+
+Mit **Workout öffnen** bereitest du die Einheit vor. Die mitgelieferte **Silbersee-Runde** führt auf 1,07 km Asphalt am Bergsee entlang. Die Strecke bleibt eben, und nach jeder Runde geht es durchgehend weiter. Das 3D-Modell ist offline verfügbar. Über **2D** und **3D** wechselst du jederzeit die Ansicht. Die App merkt sich die Auswahl je Fahrerprofil.
+
+Im Querformat öffnet das Symbol mit den vier Ecken die 3D-Welt im Vollbild. Oben stehen Intervallzeit, Zielwatt, aktuelle Leistung, Trittfrequenz und Puls. Unten zeigt das Balkenprofil die Wattvorgaben mit dem aktiven Abschnitt und der aktuellen Position im Workout. Über das Eckensymbol oder die Zurück-Geste kehrst du zur geteilten Ansicht zurück. Der Puls erscheint auch in der geteilten Ansicht, sobald der Pulsmesser Daten liefert.
+
+Die Zeit steuert die Blockwechsel, und du fährst im manuellen Modus mit der Leistung deiner Wahl. Die Hinweise neben der Live-Leistung erscheinen bei längeren Abweichungen. Die Toleranz beträgt 10 % des Ziels, mindestens 10 W. Nach einem Blockwechsel hast du acht Sekunden Zeit, dich einzupendeln. Bei einer Pause steht auch die Trainingsuhr.
+
+Im Ergebnis stehen Soll- und Ist-Leistung pro Abschnitt und die gemessene Zeit im Zielbereich. Du kannst auch eine vorzeitig beendete Einheit speichern. Über **Gespeicherte Einheiten** auf der Workout-Vorschau öffnest du die früheren Ergebnisse dieses Fahrerprofils.
+
 ## Entwickeln und prüfen
 
 Die [Projektübergabe für weitere Chats](AGENTS.md) fasst Code-Einstieg, Release-Ablauf und offene Hardwaretests zusammen.
 
 Neue Funktionen sammeln und im Dummy-Emulator prüfen. Ein neues Handy-Release mit **GPX-Ride.apk** und erhöhter Versionsnummer erst erstellen, wenn der Projektbesitzer es ausdrücklich beauftragt.
+
+Die Silbersee-Welt und ihre Fahrlinie lassen sich mit `python tools/build-silbersee.py` reproduzieren. Der Generator verwendet die Python-Standardbibliothek und braucht keine Kartendaten. Im Dummy bewegen **Bild ab/auf** und **Pfeil rechts/links** die 3D-Vorschau vor dem Start entlang der Runde. **Pos1** springt zurück.
 
 Unter Windows startet dieses Kommando die Test-App im Android-Emulator. Es baut den aktuellen Stand, übernimmt die Installation im Emulator und öffnet die App. Nach einer Änderung denselben Befehl erneut ausführen.
 

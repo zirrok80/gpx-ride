@@ -8,6 +8,8 @@ import java.util.List;
 
 public final class RideChecks {
     public static void main(String[] args) throws Exception {
+        checkWorkouts();
+        checkWorkoutCircuit();
         var coast = new Coastline();
         coast.add(0, -50, 0, 50);
         require(coast.sea(-5, 0) && !coast.sea(5, 0), "directed north-south coastline");
@@ -433,7 +435,71 @@ public final class RideChecks {
         RideRecording.Result longResult = longRide.finish(20_000_000L, 100_000);
         require(longResult.samples().size() <= 4_097 && longResult.distanceAt(15_000_000L) == 75_000,
             "long ride stays bounded and can be replayed");
-        System.out.println("GPX, Anstiege, Segmente, Fahrphysik, Fahrtvergleich, Pulsbereiche, Leistungszonen und BLE-Pakete geprüft.");
+        System.out.println("GPX, Anstiege, Segmente, Fahrphysik, Fahrtvergleich, Pulsbereiche, Leistungszonen, Workouts und BLE-Pakete geprüft.");
+    }
+
+    private static void checkWorkoutCircuit() throws java.io.IOException {
+        var path = java.nio.file.Path.of("app/src/main/assets/workout-silbersee/track.bin");
+        try (var input = new java.io.DataInputStream(java.nio.file.Files.newInputStream(path))) {
+            double length = input.readDouble();
+            int samples = input.readInt();
+            require(length > 1_000 && length < 1_200 && samples > 400, "Silbersee lap length");
+            double[] x = new double[samples], z = new double[samples];
+            double measuredLength = 0;
+            for (int i = 0; i < samples; i++) {
+                x[i] = input.readFloat();
+                z[i] = input.readFloat();
+                if (i > 0) {
+                    double step = Math.hypot(x[i] - x[i-1], z[i] - z[i-1]);
+                    require(step > 1 && step < 2, "Silbersee uniform camera path");
+                    measuredLength += step;
+                }
+            }
+            require(x[0] == x[samples-1] && z[0] == z[samples-1], "Silbersee closed geometry");
+            require(Math.abs(length - measuredLength) < 1, "Silbersee geometry matches the riding distance");
+            double incoming = Math.atan2(x[0] - x[samples-2], z[0] - z[samples-2]);
+            double outgoing = Math.atan2(x[1] - x[0], z[1] - z[0]);
+            require(Math.cos(incoming - outgoing) > .999, "Silbersee seam heading is continuous");
+            require(Workout.lapPosition(length, length) == 0
+                && Math.abs(Workout.lapPosition(3 * length + 8, length) - 8) < .001
+                && Workout.lapPosition(-2, length) == length - 2, "Silbersee wraps both camera look directions");
+        }
+    }
+
+    private static void checkWorkouts() {
+        require(Workout.PLANS.stream().map(plan -> plan.duration() / 60_000).toList().equals(List.of(30L, 45L, 37L)),
+            "workout durations");
+        var plan = new Workout.Plan("test", "Test", List.of(
+            new Workout.Block("Arbeit", 30_000, 100), new Workout.Block("Erholung", 30_000, 50)));
+        var session = new Workout.Session(plan, 200);
+        session.advance(8_000, 500, 140, 140);
+        session.advance(13_999, 500, 140, 140);
+        require(session.hint() == Workout.Hint.NONE, "workout waits for a sustained deviation");
+        session.advance(14_000, 1, 140, 140);
+        require(session.hint() == Workout.Hint.MORE, "workout low power hint");
+        session.advance(14_001, 1, 260, 260);
+        require(session.hint() == Workout.Hint.NONE, "workout clears an opposite hint");
+        session.advance(20_001, 500, 260, 260);
+        require(session.hint() == Workout.Hint.LESS, "workout high power hint");
+        session.advance(20_500, 499, 220, 220);
+        session.advance(22_500, 500, 200, 200);
+        require(session.hint() == Workout.Hint.NONE, "workout clears the hint after returning to target");
+        require(session.advance(30_200, 500, 100, 100), "workout recognizes a block transition");
+        require(session.index() == 1 && session.remaining() == 29_800, "workout block clock ignores power");
+        session.advance(31_000, 0, null, null);
+        var summary = session.summary();
+        require(summary.blocks().get(1).target() == 100
+            && summary.blocks().get(1).measured() == 200
+            && summary.blocks().get(1).inRange() == 200, "workout splits measurements across the block boundary");
+        require(summary.equals(Workout.Summary.decode(summary.encode(), plan)), "workout result survives storage");
+        var paused = new Workout.Session(plan, 200);
+        paused.advance(20_000, 500, 140, 140);
+        paused.advance(27_000, 500, 140, 140);
+        paused.resetHint();
+        paused.advance(27_100, 100, 140, 140);
+        require(paused.hint() == Workout.Hint.NONE && paused.remaining() == 2_900, "workout resume keeps elapsed time");
+        paused.advance(60_500, 500, 0, 0);
+        require(paused.remaining() == 0, "workout finishes at its duration regardless of power");
     }
 
     private static Route route(String xml) throws Exception {

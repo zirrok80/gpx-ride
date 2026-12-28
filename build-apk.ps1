@@ -92,6 +92,7 @@ try {
     Invoke-Tool $aapt ($linkOptions + $resources)
     Invoke-Tool $jar @('--update', '--file', $unaligned, '-C', $dex, 'classes.dex')
     Invoke-Tool $jar @('--update', '--file', $unaligned, '-C', $source, 'assets')
+    Invoke-Tool $jar @('--update', '--no-compress', '--file', $unaligned, '-C', $source, 'assets/workout-silbersee/model.glb')
     Invoke-Tool $jar @('--update', '--no-compress', '--file', $unaligned, '-C', $work, 'lib')
     if ($Dummy) {
         Invoke-Tool $jar @('--update', '--no-compress', '--file', $unaligned,

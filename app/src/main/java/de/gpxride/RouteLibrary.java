@@ -41,12 +41,12 @@ final class RouteLibrary extends SQLiteOpenHelper {
     record SavedRide(long savedAt, boolean completed, long duration, double meters,
                      Integer watts, Integer pulse, Double kilojoules, RideRecording.PowerZoneTimes powerZoneTimes,
                      PeakPower.Bests peakPower, long id, PowerDistribution powerDistribution,
-                     RideRecording.HeartRateData heartRate) {}
+                     RideRecording.HeartRateData heartRate, String workoutSummary) {}
     record Statistics(long rides, double meters, long duration, double climb, long ridesWithClimb,
                       double kilojoules, long ridesWithPower, PeakPower.Bests peaks) {}
 
     RouteLibrary(Context context, int riderId) {
-        super(context.getApplicationContext(), "gpx-ride.db", null, 2);
+        super(context.getApplicationContext(), "gpx-ride.db", null, 3);
         this.context = context.getApplicationContext();
         rider = Integer.toString(riderId);
         routesDirectory = new File(context.getFilesDir(), "shared-routes");
@@ -94,7 +94,8 @@ final class RouteLibrary extends SQLiteOpenHelper {
                 power_distribution BLOB,
                 heart_rate_distribution BLOB,
                 heart_rate_zones TEXT,
-                trace BLOB NOT NULL
+                trace BLOB NOT NULL,
+                workout_summary TEXT
             )
             """);
         db.execSQL("CREATE INDEX rides_by_route ON rides (rider_id, route_id, id DESC)");
@@ -107,6 +108,7 @@ final class RouteLibrary extends SQLiteOpenHelper {
             db.execSQL("ALTER TABLE routes ADD COLUMN world_bytes INTEGER");
             migrateLegacyWorlds(db);
         }
+        if (oldVersion < 3) db.execSQL("ALTER TABLE rides ADD COLUMN workout_summary TEXT");
     }
 
     private void migrateLegacyWorlds(SQLiteDatabase db) {
@@ -318,7 +320,8 @@ final class RouteLibrary extends SQLiteOpenHelper {
         List<SavedRide> rides = new ArrayList<>();
         try (var row = getReadableDatabase().rawQuery("""
                 SELECT saved_at, completed, duration, meters, watts, pulse, kilojoules, power_zone_times,
-                    peak_5s, peak_1m, peak_5m, peak_20m, id, power_distribution, heart_rate_distribution, heart_rate_zones
+                    peak_5s, peak_1m, peak_5m, peak_20m, id, power_distribution, heart_rate_distribution, heart_rate_zones,
+                    workout_summary
                 FROM rides WHERE rider_id = ? AND route_id = ? ORDER BY id DESC
                 """, new String[] {rider, rideRouteId(id)})) {
             while (row.moveToNext()) {
@@ -329,7 +332,8 @@ final class RouteLibrary extends SQLiteOpenHelper {
                     row.isNull(4) ? null : row.getInt(4), row.isNull(5) ? null : row.getInt(5),
                     row.isNull(6) ? null : row.getDouble(6),
                     RideRecording.PowerZoneTimes.restore(row.getString(7), duration),
-                    readPeaks(row, 8), row.getLong(12), PowerDistribution.restore(row.getBlob(13), duration), heartRate));
+                    readPeaks(row, 8), row.getLong(12), PowerDistribution.restore(row.getBlob(13), duration), heartRate,
+                    row.getString(16)));
             }
         }
         return rides;
@@ -367,7 +371,8 @@ final class RouteLibrary extends SQLiteOpenHelper {
         }
     }
 
-    long saveRide(String id, Route riddenRoute, RideRecording.Result result, boolean completed, Double kilojoules) {
+    long saveRide(String id, Route riddenRoute, RideRecording.Result result, boolean completed, Double kilojoules,
+                  Workout.Summary workoutSummary) {
         long savedAt = System.currentTimeMillis();
         var values = new ContentValues();
         values.put("rider_id", rider);
@@ -377,7 +382,12 @@ final class RouteLibrary extends SQLiteOpenHelper {
         values.put("duration", result.duration());
         double meters = result.distanceAt(result.duration());
         values.put("meters", meters);
-        if (riddenRoute.hasElevation) values.put("climb_meters", riddenRoute.climbTo(meters));
+        if (workoutSummary != null) {
+            values.put("workout_summary", workoutSummary.encode());
+            values.put("climb_meters", 0);
+        } else if (riddenRoute != null && riddenRoute.hasElevation) {
+            values.put("climb_meters", riddenRoute.climbTo(meters));
+        }
         values.put("watts", result.watts());
         values.put("pulse", result.pulse());
         values.put("kilojoules", kilojoules);

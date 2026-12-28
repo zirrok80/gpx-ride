@@ -83,26 +83,37 @@ final class RoadView extends FrameLayout {
     }
 
     record Model(String asset, File file, double originLat, double originLon,
-            double start, double end, double[] track, double viewDistance) {
+            double start, double end, double[] track, double viewDistance, boolean loop) {
         static final int TRACK_STRIDE = 5;
 
+        Model(String asset, File file, double originLat, double originLon,
+                double start, double end, double[] track, double viewDistance) {
+            this(asset, file, originLat, originLon, start, end, track, viewDistance, false);
+        }
+
         double crossfall(double meters) {
-            double sample = Math.max(0, Math.min(1, (meters - start) / (end - start))) * (track.length / TRACK_STRIDE - 1);
+            double sample = fractionAt(meters) * (track.length / TRACK_STRIDE - 1);
             int before = Math.min(track.length / TRACK_STRIDE - 2, (int) sample);
             return coordinateAt(before * TRACK_STRIDE + 4, sample - before);
         }
 
-        boolean covers(double meters) { return meters >= start && meters <= end; }
+        boolean covers(double meters) { return meters >= start && (loop ? Double.isFinite(meters) : meters <= end); }
 
         TrackPoint pointAt(double meters) {
             if (track == null) return null;
             int samples = track.length / TRACK_STRIDE;
-            double position = Math.max(0, Math.min(1, (meters - start) / (end - start))) * (samples - 1);
+            double position = fractionAt(meters) * (samples - 1);
             int before = Math.min(samples - 2, (int) position);
             int index = before * TRACK_STRIDE;
             double fraction = position - before;
             return new TrackPoint(coordinateAt(index, fraction), coordinateAt(index + 1, fraction),
                 coordinateAt(index + 2, fraction), coordinateAt(index + 3, fraction));
+        }
+
+        private double fractionAt(double meters) {
+            double length = end - start;
+            if (loop) return Workout.lapPosition(meters - start, length) / length;
+            return Math.max(0, Math.min(1, (meters - start) / length));
         }
 
         private double coordinateAt(int index, double fraction) {
@@ -153,6 +164,20 @@ final class RoadView extends FrameLayout {
             prepared.originLon, 0, selected.length, null, PREPARED_VIEW_DISTANCE) : null;
         comparison(Double.NaN);
         progress(0, false);
+    }
+
+    void circuit(Model circuit) {
+        closeScene();
+        generated.route(null);
+        route = null;
+        preparedScene = null;
+        model = circuit;
+        comparison(Double.NaN);
+        progress(0, false);
+    }
+
+    void releaseRenderer() {
+        closeScene();
     }
 
     private void generatedModel(Model replacement) {

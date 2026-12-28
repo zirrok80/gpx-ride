@@ -243,6 +243,7 @@ final class FilamentRoadScene implements RoadView.Scene, UiHelper.RendererCallba
 
     private void rebuildMarkers() {
         clearMarkers();
+        if (route == null) return;
         int version = markerVersion;
         var source = track;
         var selection = sections;
