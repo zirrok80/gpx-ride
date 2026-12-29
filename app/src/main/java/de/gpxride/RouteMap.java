@@ -20,6 +20,7 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
@@ -46,11 +47,11 @@ final class RouteMap extends View {
     private Route route;
     private Route.Location position;
     private Route.Location comparisonPosition;
-    private Segments.Section section;
+    private List<Segments.Section> sections = List.of();
 
-    void segment(Segments.Section value) {
-        if (section == value) return;
-        section = value;
+    void segments(List<Segments.Section> value) {
+        if (sections == value) return;
+        sections = value;
         invalidate();
     }
 
@@ -124,7 +125,7 @@ final class RouteMap extends View {
         route = selected;
         distance = 0;
         position = selected == null ? null : selected.at(0);
-        section = null;
+        sections = List.of();
         invalidate();
         comparisonPosition = null;
         fit();
@@ -269,9 +270,8 @@ final class RouteMap extends View {
         canvas.drawCircle(finishX, finishY, 5 * density, paint);
         paint.setColor(RideColors.INK);
         canvas.drawCircle(finishX, finishY, 2 * density, paint);
-        if (section != null) {
+        for (var section : sections) {
             marker(canvas, section.start(), "S", section.type().color);
-            marker(canvas, section.end(), "Z", RideColors.INK);
         }
         if (comparisonPosition != null) {
             float comparisonX = screenX(comparisonPosition.lon());

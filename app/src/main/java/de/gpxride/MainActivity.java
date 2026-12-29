@@ -473,7 +473,7 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         for (var section : sections) {
             if (section.end() > distance) { s = section; break; }
         }
-        map.segment(s);
+        map.segments(sections);
         int seconds = approach.secondsToStart(s, distance);
         boolean preview = seconds > 0;
         if (s == null || finishedRide != null || elapsedMs == 0 || (!preview && distance < s.start())) {
