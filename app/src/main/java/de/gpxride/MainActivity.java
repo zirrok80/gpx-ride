@@ -40,6 +40,7 @@ import android.text.InputType;
 import android.text.TextWatcher;
 import android.view.Gravity;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.view.inputmethod.EditorInfo;
@@ -120,15 +121,18 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
     private LinearLayout resultPage, resultActions, resultReturnPage;
     private LinearLayout statisticsPage, statisticsContent;
     private LinearLayout savedRidesPage, savedRidesList;
-    private LinearLayout rideChoicePage, workoutListPage, workoutPreviewPage, workoutPreviewContent, workoutPreviewActions;
+    private LinearLayout rideChoicePage, workoutListPage, workoutCategoryPage, workoutCategoryContent,
+        workoutPreviewPage, workoutPreviewContent, workoutPreviewActions;
+    private TextView workoutCategoryHeading;
     private LinearLayout workoutPanel, workoutDashboard;
-    private LinearLayout workoutIntervalCard, workoutCircuitCard, workoutActions;
-    private ScrollView workoutListScroll, workoutPreviewScroll, workoutRideScroll;
-    private TextView workoutBlock, workoutCountdown, workoutNext, workoutHint, workoutStatus, workoutProgress;
+    private LinearLayout workoutIntervalCard, workoutCircuitCard, workoutFloatActions, workoutHudFocus, workoutHudBottom;
+    private ScrollView workoutListScroll, workoutCategoryScroll, workoutPreviewScroll, workoutRideScroll;
+    private TextView workoutBlock, workoutCountdown, workoutTotalRemaining, workoutNext, workoutHint, workoutStatus, workoutProgress;
     private TextView workoutTarget, workoutPower, workoutCadence, workoutHeartRate, workoutSceneLoading, workoutWorldName;
-    private TextView workoutHudBlock, workoutHudClock, workoutHudTarget, workoutHudPower, workoutHudCadence;
+    private TextView workoutHudBlock, workoutHudClock, workoutHudTotalRemaining, workoutHudTarget, workoutHudPower, workoutHudCadence;
     private TextView workoutHudHeartRate, workoutHudNotice, workoutHudLap, workoutHudNext;
-    private Button workoutAction, workoutEnd, workoutViewMode, workoutExpand, workoutHudAction, workoutHudEnd;
+    private Button workoutAction, workoutEnd, workoutExpand;
+    private Drawable workoutPlayIcon, workoutPauseIcon, workoutActionIdle, workoutActionStart;
     private FrameLayout workoutWorldView, workoutOverlay;
     private RoadView workoutRoad;
     private RoadView.Model workoutModel;
@@ -336,6 +340,7 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         root.addView(rideChoicePage, new FrameLayout.LayoutParams(-1, -1));
         root.addView(workoutListPage, new FrameLayout.LayoutParams(-1, -1));
         root.addView(workoutPreviewPage, new FrameLayout.LayoutParams(-1, -1));
+        root.addView(workoutCategoryPage, new FrameLayout.LayoutParams(-1, -1));
         createWorkoutPanel();
         createResultPage();
         root.addView(resultPage, new FrameLayout.LayoutParams(-1, -1));
@@ -624,9 +629,7 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         });
         stopAction.setForegroundGravity(Gravity.CENTER);
         stopAction.setTooltipText("Fahrt beenden");
-        Path stop = new Path();
-        stop.addRoundRect(3, 3, 17, 17, 1, 1, Path.Direction.CW);
-        stopAction.setForeground(centeredIcon(stop, 20));
+        stopAction.setForeground(stopIcon());
         rideActions.addView(stopAction, start(dp(44), dp(44), 6));
         FrameLayout.LayoutParams actionSize = new FrameLayout.LayoutParams(-2, -2, Gravity.START | Gravity.BOTTOM);
         actionSize.setMarginStart(dp(10));
@@ -896,7 +899,6 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
             workoutOverlay.setVisibility(training ? View.VISIBLE : View.GONE);
             workoutWorldName.setVisibility(training ? View.GONE : View.VISIBLE);
             workoutStatus.setVisibility(training ? View.GONE : View.VISIBLE);
-            workoutActions.setVisibility(training ? View.GONE : View.VISIBLE);
             sizeWorkoutDashboard();
         }
         toolbar.setVisibility(enabled ? View.GONE : View.VISIBLE);
@@ -960,6 +962,7 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         displayScroll.setPadding(settingsMargin, dp(14), settingsMargin, dp(8));
         libraryScroll.setPadding(settingsMargin, dp(14), settingsMargin, dp(8));
         workoutListScroll.setPadding(settingsMargin, 0, settingsMargin, dp(8));
+        workoutCategoryScroll.setPadding(settingsMargin, 0, settingsMargin, dp(8));
         workoutPreviewScroll.setPadding(settingsMargin, 0, settingsMargin, dp(8));
         workoutPreviewActions.setPadding(settingsMargin, dp(6), settingsMargin, dp(4));
         sizeWorkoutDashboard();
@@ -1254,16 +1257,48 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         workoutListScroll = subpageScroll(workoutListPage);
         LinearLayout list = column();
         workoutListScroll.addView(list);
-        for (Workout.Plan plan : Workout.PLANS) {
-            LinearLayout card = settingsCard(list, workoutName(plan), 10);
-            card.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33ffffff),
-                shape(SURFACE, 14, OUTLINE), null));
-            card.setFocusable(true);
-            card.setOnClickListener(v -> showWorkoutPreview(plan));
-            WorkoutProfile profile = new WorkoutProfile(this);
-            profile.show(plan, null);
-            card.addView(profile, top(-1, dp(44), 10));
+        LinearLayout categories = settingsSurface(list, 10);
+        categories.setPadding(0, 0, 0, 0);
+        categories.setClipToOutline(true);
+        var shortPlans = Workout.shortPlans();
+        String shortTitle = "Bis 30 Minuten";
+        option(categories, RideIcon.HISTORY, shortTitle, text(format("%d kurze Workouts", shortPlans.size()), 13, DIM, false),
+            v -> showWorkoutPlans(shortTitle, shortPlans, true)).setFocusable(true);
+        for (Workout.Category category : Workout.Category.values()) {
+            categories.addView(metricRule(), start(-1, 1, 54));
+            var plans = Workout.plansIn(category);
+            TextView detail = text(format("%d %s · %s", plans.size(), plans.size() == 1 ? "Workout" : "Workouts",
+                category.description), 13, DIM, false);
+            RideIcon symbol = switch (category) {
+                case RECOVERY -> RideIcon.HEART;
+                case ENDURANCE -> RideIcon.TRAINER;
+                case TEMPO -> RideIcon.STATS;
+                case THRESHOLD -> RideIcon.TARGET;
+                case VO2_MAX -> RideIcon.LUNGS;
+                case SPRINT -> RideIcon.POWER;
+            };
+            option(categories, symbol, category.title, detail,
+                v -> showWorkoutPlans(category.title, plans, false)).setFocusable(true);
         }
+
+        // The duration filter and the categories share the same list view.
+        workoutCategoryPage = column();
+        workoutCategoryPage.setVisibility(View.GONE);
+        workoutCategoryPage.setFocusableInTouchMode(true);
+        LinearLayout categoryHeading = row();
+        categoryHeading.setGravity(Gravity.CENTER_VERTICAL);
+        Button categoryBack = button("", false, v -> hideSubpage());
+        categoryBack.setForegroundGravity(Gravity.CENTER);
+        categoryBack.setForeground(backIcon());
+        categoryBack.setContentDescription("Zurück zu den Workouts");
+        categoryHeading.addView(categoryBack, new LinearLayout.LayoutParams(dp(48), dp(46)));
+        workoutCategoryHeading = text("", 24, INK, true);
+        workoutCategoryHeading.setAccessibilityHeading(true);
+        categoryHeading.addView(workoutCategoryHeading, start(-2, -2, 14));
+        workoutCategoryPage.addView(categoryHeading, top(-1, dp(49), 0));
+        workoutCategoryScroll = subpageScroll(workoutCategoryPage);
+        workoutCategoryContent = column();
+        workoutCategoryScroll.addView(workoutCategoryContent);
 
         workoutPreviewPage = createSubpage("Workout", "Zurück zu den Workouts");
         workoutPreviewScroll = subpageScroll(workoutPreviewPage);
@@ -1273,12 +1308,32 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         workoutPreviewPage.addView(workoutPreviewActions, top(-1, -2, 0));
     }
 
+    private void showWorkoutPlans(String title, List<Workout.Plan> plans, boolean showCategory) {
+        workoutCategoryHeading.setText(title);
+        workoutCategoryContent.removeAllViews();
+        int ftp = powerZones == null ? PREVIEW_FTP : powerZones.ftp;
+        PowerZones zones = workoutZones(ftp);
+        for (Workout.Plan plan : plans) {
+            LinearLayout card = settingsCard(workoutCategoryContent, workoutName(plan), 10);
+            card.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33ffffff),
+                shape(SURFACE, 14, OUTLINE), null));
+            card.setFocusable(true);
+            card.setOnClickListener(v -> showWorkoutPreview(plan));
+            if (showCategory) card.addView(text(plan.category().title, 13, DIM, false), top(-1, -2, 3));
+            WorkoutProfile profile = new WorkoutProfile(this);
+            profile.show(plan, null, zones);
+            card.addView(profile, top(-1, dp(44), 10));
+        }
+        showSubpage(workoutCategoryPage);
+        workoutCategoryScroll.scrollTo(0, 0);
+    }
+
     private void showWorkoutPreview(Workout.Plan plan) {
         workoutPreviewContent.removeAllViews();
         workoutPreviewActions.removeAllViews();
         LinearLayout card = settingsCard(workoutPreviewContent, workoutName(plan), 10);
         WorkoutProfile profile = new WorkoutProfile(this);
-        profile.show(plan, null);
+        profile.show(plan, null, null);
         card.addView(profile, top(-1, dp(72), 10));
         EditText ftp = numberField("Watt");
         ftp.setFilters(new android.text.InputFilter[]{ new android.text.InputFilter.LengthFilter(4) });
@@ -1297,6 +1352,7 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         }
         Runnable refreshTargets = () -> {
             int value = positiveNumber(ftp);
+            profile.show(plan, null, value == 0 ? null : workoutZones(value));
             for (int i = 0; i < targets.size(); i++) {
                 var block = plan.blocks().get(i);
                 targets.get(i).setText(value == 0 ? format("%d %% FTP", block.percentFtp())
@@ -1335,7 +1391,10 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
     }
 
     private static String workoutName(Workout.Plan plan) {
-        return format("%s · %d min", plan.name(), plan.duration() / 60_000);
+        long seconds = plan.duration() / 1_000;
+        String length = seconds % 60 == 0 ? format("%d min", seconds / 60)
+            : format("%d min %02d s", seconds / 60, seconds % 60);
+        return plan.name() + " · " + length;
     }
 
     private void createWorkoutPanel() {
@@ -1374,20 +1433,19 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         createWorkoutOverlay();
 
         LinearLayout interval = workoutIntervalCard = settingsSurface(workoutDashboard, 8);
-        LinearLayout clock = row();
-        clock.setGravity(Gravity.CENTER_VERTICAL);
-        interval.addView(clock);
-        workoutBlock = text("", 20, INK, true);
-        clock.addView(workoutBlock, weight(1));
-        workoutCountdown = text("", 32, INK, true);
-        workoutCountdown.setFontFeatureSettings("tnum");
-        clock.addView(workoutCountdown, start(-2, -2, 8));
+        workoutBlock = text("", 16, INK, true);
+        interval.addView(workoutBlock, top(-1, -2, 0));
         LinearLayout metrics = row();
-        workoutTarget = addMetric(metrics, "Ziel · W", ACCENT, 30);
-        workoutPower = addMetric(metrics, "Aktuell · W", INK, 30);
-        workoutCadence = addMetric(metrics, "U/min", INK, 27);
-        workoutHeartRate = addMetric(metrics, "Puls", INK, 27);
-        interval.addView(metrics, top(-1, -2, 8));
+        workoutTarget = addWorkoutMetric(metrics, "Ziel · W", ACCENT, 40);
+        workoutPower = addWorkoutMetric(metrics, "Aktuell · W", INK, 40);
+        workoutCountdown = addWorkoutMetric(metrics, "Intervall", INK, 40);
+        interval.addView(metrics, top(-1, -2, 4));
+        interval.addView(metricRule(), top(-1, dp(1), 8));
+        LinearLayout secondary = row();
+        workoutTotalRemaining = addWorkoutMetric(secondary, "Rest gesamt", INK, 19);
+        workoutCadence = addWorkoutMetric(secondary, "U/min", INK, 19);
+        workoutHeartRate = addWorkoutMetric(secondary, "Puls", INK, 19);
+        interval.addView(secondary, top(-1, -2, 6));
         workoutHint = text("", 15, AMBER, true);
         workoutHint.setGravity(Gravity.CENTER);
         workoutHint.setMinHeight(dp(28));
@@ -1405,23 +1463,32 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
 
         workoutStatus = text("", 13, DIM, false);
         workoutPanel.addView(workoutStatus, top(-1, -2, 6));
-        LinearLayout actions = workoutActions = row();
-        workoutPanel.addView(actions, top(-1, -2, 4));
-        workoutAction = button("", true, v -> toggleRide());
-        actions.addView(workoutAction, new LinearLayout.LayoutParams(0, dp(48), 1));
-        workoutEnd = button("Beenden", false, v -> {
+        workoutFloatActions = row();
+        workoutFloatActions.setGravity(Gravity.CENTER_VERTICAL);
+        workoutAction = mapButton("", "Workout starten", v -> {
+            v.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY);
+            toggleRide();
+        });
+        workoutAction.setElevation(dp(5));
+        workoutAction.setForegroundGravity(Gravity.CENTER);
+        workoutPlayIcon = rideActionIcon(false);
+        workoutPlayIcon.setTint(START_ICON);
+        workoutPauseIcon = rideActionIcon(true);
+        workoutActionIdle = workoutAction.getBackground();
+        workoutActionStart = greenStartBackground();
+        workoutFloatActions.addView(workoutAction, new LinearLayout.LayoutParams(dp(50), dp(50)));
+        workoutEnd = mapButton("", "Workout beenden", v -> {
             if (canEndPausedRide()) showRideDecision(true, null);
         });
-        actions.addView(workoutEnd, start(dp(100), dp(48), 8));
-        workoutViewMode = button("3D", false, v -> {
-            workout3d = !workout3d;
-            prefs.edit().putBoolean("workout3d", workout3d).apply();
-            sizeWorkoutDashboard();
-            refreshRideView();
-        });
-        actions.addView(workoutViewMode, start(dp(52), dp(48), 8));
+        workoutEnd.setForegroundGravity(Gravity.CENTER);
+        workoutEnd.setTooltipText("Workout beenden");
+        workoutEnd.setForeground(stopIcon());
+        workoutFloatActions.addView(workoutEnd, start(dp(44), dp(44), 6));
         workoutExpand = fullscreenButton(false);
-        actions.addView(workoutExpand, start(dp(48), dp(48), 8));
+        var expandSize = new FrameLayout.LayoutParams(dp(44), dp(44), Gravity.END | Gravity.TOP);
+        expandSize.setMargins(0, dp(10), dp(10), 0);
+        workoutWorldView.addView(workoutExpand, expandSize);
+        placeWorkoutActions();
     }
 
     private Button fullscreenButton(boolean collapse) {
@@ -1440,47 +1507,46 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
 
         LinearLayout header = row();
         header.setBaselineAligned(false);
-        var headerBounds = new FrameLayout.LayoutParams(-1, dp(52), Gravity.TOP);
+        var headerBounds = new FrameLayout.LayoutParams(-1, dp(48), Gravity.TOP);
         headerBounds.setMargins(dp(10), dp(8), dp(10), 0);
         workoutOverlay.addView(header, headerBounds);
-        LinearLayout interval = column();
-        interval.setGravity(Gravity.CENTER);
-        interval.setBackground(shape(HUD_BACKGROUND, 10, 0));
-        interval.setPadding(dp(6), 0, dp(6), 0);
-        workoutHudClock = text("", 23, INK, true);
-        workoutHudClock.setFontFeatureSettings("tnum");
-        interval.addView(workoutHudClock);
-        workoutHudBlock = text("", 11, INK, false);
-        workoutHudBlock.setSingleLine(true);
-        workoutHudBlock.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        interval.addView(workoutHudBlock);
-        header.addView(interval, new LinearLayout.LayoutParams(0, -1, 1.65f));
-        workoutHudTarget = addHudMetric(header, null, "Ziel · W", 23);
-        workoutHudPower = addHudMetric(header, null, "Aktuell · W", 23);
-        workoutHudCadence = addHudMetric(header, null, "U/min", 21);
-        workoutHudHeartRate = addHudMetric(header, null, "Puls", 21);
-        workoutHudAction = button("", true, v -> toggleRide());
-        header.addView(workoutHudAction, start(dp(94), -1, 8));
-        workoutHudEnd = button("Beenden", false, v -> {
-            if (canEndPausedRide()) showRideDecision(true, null);
-        });
-        header.addView(workoutHudEnd, start(dp(64), -1, 6));
+        workoutHudTotalRemaining = addHudMetric(header, null, "Rest gesamt", 19);
+        workoutHudTotalRemaining.setFontFeatureSettings("tnum");
+        workoutHudCadence = addHudMetric(header, null, "U/min", 19);
+        workoutHudHeartRate = addHudMetric(header, null, "Puls", 19);
+        header.addView(new View(this), weight(3));
         header.addView(fullscreenButton(true), start(dp(48), -1, 6));
 
-        workoutHudNotice = text("", 14, AMBER, true);
-        workoutHudNotice.setBackground(shape(HUD_BACKGROUND, 10, 0));
-        workoutHudNotice.setPadding(dp(12), dp(6), dp(12), dp(6));
-        workoutHudNotice.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        var noticeBounds = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
-        noticeBounds.topMargin = dp(67);
-        workoutOverlay.addView(workoutHudNotice, noticeBounds);
+        workoutHudFocus = column();
+        workoutHudFocus.setBackground(shape(0xe01c2229, 14, OUTLINE));
+        workoutHudFocus.setPadding(dp(10), dp(6), dp(10), dp(8));
+        var focusBounds = new FrameLayout.LayoutParams(dp(390), -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        focusBounds.topMargin = dp(64);
+        workoutOverlay.addView(workoutHudFocus, focusBounds);
+        workoutHudBlock = text("", 13, INK, true);
+        workoutHudBlock.setGravity(Gravity.CENTER);
+        workoutHudBlock.setSingleLine(true);
+        workoutHudBlock.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        workoutHudFocus.addView(workoutHudBlock, top(-1, -2, 0));
 
+        LinearLayout focusMetrics = row();
+        workoutHudTarget = addWorkoutMetric(focusMetrics, "Ziel · W", ACCENT, 48);
+        workoutHudPower = addWorkoutMetric(focusMetrics, "Aktuell · W", INK, 48);
+        workoutHudClock = addWorkoutMetric(focusMetrics, "Intervall", INK, 48);
+        workoutHudFocus.addView(focusMetrics, top(-1, -2, 1));
+        workoutHudNotice = text("", 14, AMBER, true);
+        workoutHudNotice.setGravity(Gravity.CENTER);
+        workoutHudNotice.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        workoutHudFocus.addView(workoutHudNotice, top(-1, -2, 6));
+
+        workoutHudBottom = column();
+        var bottomBounds = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM);
+        bottomBounds.setMargins(dp(10), 0, dp(10), dp(8));
+        workoutOverlay.addView(workoutHudBottom, bottomBounds);
         LinearLayout footer = column();
         footer.setBackground(shape(HUD_BACKGROUND, 12, 0));
         footer.setPadding(dp(10), dp(5), dp(10), dp(5));
-        var footerBounds = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM);
-        footerBounds.setMargins(dp(10), 0, dp(10), dp(8));
-        workoutOverlay.addView(footer, footerBounds);
+        workoutHudBottom.addView(footer, top(-1, -2, 0));
         LinearLayout labels = row();
         labels.setGravity(Gravity.CENTER_VERTICAL);
         TextView caption = text("Wattvorgaben", 12, INK, true);
@@ -1498,12 +1564,31 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         footer.addView(workoutHudProfile, top(-1, dp(29), 3));
     }
 
+    private TextView addWorkoutMetric(LinearLayout metrics, String label, int color, int size) {
+        TextView value = addMetric(metrics, label, color, size);
+        value.setHorizontallyScrolling(false);
+        return value;
+    }
+
+    // Zone colors for workout bars: the saved power zones when their FTP
+    // matches, otherwise the configured zone count scaled to this workout's FTP.
+    private PowerZones workoutZones(int ftp) {
+        if (powerZones != null) {
+            return powerZones.ftp == ftp ? powerZones : PowerZones.automatic(ftp, powerZones.count());
+        }
+        return PowerZones.automatic(ftp, PowerZones.DEFAULT_COUNT);
+    }
+
+    // Preview FTP for the workout list cards when no power zones are saved;
+    // the blocks then still show which zone each step sits in.
+    private static final int PREVIEW_FTP = 200;
+
     private void openWorkout(Workout.Plan plan, int ftp) {
         if (workout == null) road.releaseRenderer();
         resetRide();
         workout = new Workout.Session(plan, ftp);
-        workoutProfile.show(plan, null);
-        workoutHudProfile.show(plan, null);
+        workoutProfile.show(plan, null, workoutZones(ftp));
+        workoutHudProfile.show(plan, null, workoutZones(ftp));
         if (workoutModel == null) {
             try {
                 workoutModel = WorkoutWorld.load(getAssets());
@@ -1513,7 +1598,7 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
             }
         }
         if (workoutModel != null && !workoutRoad.available()) workoutRoad.circuit(workoutModel);
-        workout3d = workoutModel != null && workoutRoad.available() && prefs.getBoolean("workout3d", true);
+        workout3d = workoutModel != null && workoutRoad.available();
         sizeWorkoutDashboard();
         roadMode = false;
         feedback = "";
@@ -1528,6 +1613,7 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
     private void sizeWorkoutDashboard() {
         var configuration = getResources().getConfiguration();
         boolean wide = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE;
+        placeWorkoutActions();
         workoutRideScroll.setFillViewport(fullscreenWorkout);
         workoutWorldView.setClipToOutline(!fullscreenWorkout);
         workoutIntervalCard.setVisibility(fullscreenWorkout ? View.GONE : View.VISIBLE);
@@ -1537,6 +1623,12 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
             workoutWorldView.setVisibility(View.VISIBLE);
             workoutCircuitCard.setVisibility(View.GONE);
             workoutWorldView.setLayoutParams(top(-1, Math.max(dp(1), workoutRideScroll.getHeight()), 0));
+            int focusWidth = dp(Math.min(390, configuration.screenWidthDp * .72));
+            var focusBounds = (FrameLayout.LayoutParams) workoutHudFocus.getLayoutParams();
+            if (focusBounds.width != focusWidth) {
+                focusBounds.width = focusWidth;
+                workoutHudFocus.setLayoutParams(focusBounds);
+            }
             return;
         }
         int maxWidth = workout3d ? 1120 : 760;
@@ -1564,6 +1656,25 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         workoutProfile.setLayoutParams(top(-1, dp(wide || workout3d ? 36 : 62), 4));
     }
 
+    private void placeWorkoutActions() {
+        ViewGroup parent = fullscreenWorkout ? workoutHudBottom : workout3d ? workoutWorldView : workoutPanel;
+        ViewGroup previous = (ViewGroup) workoutFloatActions.getParent();
+        if (previous == parent) return;
+        if (previous != null) previous.removeView(workoutFloatActions);
+        if (fullscreenWorkout) {
+            var size = new LinearLayout.LayoutParams(-2, -2);
+            size.bottomMargin = dp(6);
+            workoutHudBottom.addView(workoutFloatActions, 0, size);
+        } else if (workout3d) {
+            var size = new FrameLayout.LayoutParams(-2, -2, Gravity.START | Gravity.BOTTOM);
+            size.setMarginStart(dp(10));
+            size.bottomMargin = dp(28);
+            workoutWorldView.addView(workoutFloatActions, size);
+        } else {
+            workoutPanel.addView(workoutFloatActions, workoutPanel.indexOfChild(workoutStatus), top(-2, -2, 4));
+        }
+    }
+
     private void refreshWorkoutWorld() {
         boolean show = workout != null && visibleSubpage == null && workout3d;
         workoutRoad.show(show);
@@ -1573,13 +1684,10 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
             toast("3D-Welt konnte nicht geladen werden.");
         }
         workoutSceneLoading.setVisibility(workoutRoad.ready() ? View.GONE : View.VISIBLE);
-        workoutViewMode.setVisibility(workoutRoad.available() ? View.VISIBLE : View.GONE);
-        workoutViewMode.setText(workout3d ? "2D" : "3D");
-        workoutViewMode.setContentDescription(workout3d ? "2D-Ansicht anzeigen" : "3D-Ansicht anzeigen");
         boolean canExpand = show && workout3d && (fullscreenWorkout || workoutRoad.ready())
             && getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE;
-        workoutExpand.setVisibility(canExpand ? View.VISIBLE : View.GONE);
         if (workout != null) setFullscreen(canExpand && prefs.getBoolean("workoutFullscreen3d", false));
+        workoutExpand.setVisibility(canExpand && !fullscreenWorkout ? View.VISIBLE : View.GONE);
     }
 
     private void refreshLibrary() {
@@ -2737,6 +2845,10 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
             return;
         }
         if (visibleSubpage == workoutPreviewPage) {
+            showSubpage(workoutCategoryPage);
+            return;
+        }
+        if (visibleSubpage == workoutCategoryPage) {
             showSubpage(workoutListPage);
             return;
         }
@@ -3336,13 +3448,15 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         refreshRideView();
         if (workout != null) {
             refreshStartAttention();
-            workoutAction.setEnabled(!importing);
-            workoutAction.setText(running ? "Pause" : importing ? "Lädt …" : needsTrainer() ? "Trainer verbinden"
-                : finishedRide != null ? "Neu starten" : elapsedMs > 0 ? "Weiterfahren" : "Workout starten");
+            boolean workoutEnabled = !importing;
+            Drawable workoutIcon = running ? workoutPauseIcon : workoutPlayIcon;
+            workoutAction.setEnabled(workoutEnabled);
+            workoutAction.setAlpha(workoutEnabled ? 1f : .45f);
+            workoutAction.setForeground(workoutEnabled ? workoutIcon : null);
+            workoutAction.setContentDescription(workoutActionLabel());
+            Drawable workoutBackground = workoutEnabled && !running ? workoutActionStart : workoutActionIdle;
+            if (workoutAction.getBackground() != workoutBackground) workoutAction.setBackground(workoutBackground);
             workoutEnd.setVisibility(canEndPausedRide() ? View.VISIBLE : View.GONE);
-            workoutHudAction.setEnabled(workoutAction.isEnabled());
-            workoutHudAction.setText(workoutAction.getText());
-            workoutHudEnd.setVisibility(workoutEnd.getVisibility());
             String status = running ? (demoRide ? "Dummy · simulierte Leistung" : "Manueller Modus")
                 : elapsedMs > 0 && finishedRide == null ? "Pausiert"
                 : dummyMode ? "Dummy · manueller Modus" : trainerReady ? "Trainer bereit" : trainerStatus;
@@ -3531,6 +3645,15 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         return demoRoute && !trainerReady ? "Demo starten" : "Fahrt starten";
     }
 
+    private String workoutActionLabel() {
+        if (running) return "Pause";
+        if (importing) return "Lädt …";
+        if (needsTrainer()) return "Trainer verbinden";
+        if (finishedRide != null) return "Neu starten";
+        if (elapsedMs > 0) return "Weiterfahren";
+        return "Workout starten";
+    }
+
     private boolean needsTrainer() {
         return !dummyMode && !trainerReady && (workout != null || !demoRoute || elapsedMs > 0 && !demoRide);
     }
@@ -3611,7 +3734,9 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         int index = workout.index();
         var block = blocks.get(index);
         workoutBlock.setText(block.name());
-        workoutCountdown.setText(duration((workout.remaining() + 999) / 1_000 * 1_000));
+        workoutCountdown.setText(countdown(workout.remaining()));
+        String totalRemaining = countdown(workout.totalRemaining());
+        if (!totalRemaining.contentEquals(workoutTotalRemaining.getText())) workoutTotalRemaining.setText(totalRemaining);
         workoutTarget.setText(format("%d", block.watts(workout.ftp)));
         workoutPower.setText(displayMetric(running ? displayedPower(now) : null));
         workoutCadence.setText(running && (demoRide || trainerReady && now - measurementAt < POWER_TIMEOUT_MS)
@@ -3644,6 +3769,7 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         if (fullscreenWorkout) {
             mirrorMetric(workoutBlock, workoutHudBlock);
             mirrorMetric(workoutCountdown, workoutHudClock);
+            mirrorMetric(workoutTotalRemaining, workoutHudTotalRemaining);
             mirrorMetric(workoutTarget, workoutHudTarget);
             mirrorMetric(workoutPower, workoutHudPower);
             mirrorMetric(workoutCadence, workoutHudCadence);
@@ -4038,7 +4164,7 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         card.addView(text(format("FTP %d W · Soll und Ø Ist je Abschnitt", summary.ftp()), 13, DIM, false),
             top(-1, -2, 6));
         WorkoutProfile profile = new WorkoutProfile(this);
-        profile.show(plan, summary);
+        profile.show(plan, summary, workoutZones(summary.ftp()));
         card.addView(profile, top(-1, dp(68), 8));
         long start = 0;
         for (int i = 0; i < plan.blocks().size() && start < elapsed; i++) {
@@ -4250,6 +4376,10 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         return value == null ? "—" : format("%d", value);
     }
 
+    private static String countdown(long millis) {
+        return duration((millis + 999) / 1_000 * 1_000);
+    }
+
     private static String duration(long millis) {
         long seconds = Math.round(millis / 1_000.0);
         return seconds >= 3_600 ? format("%d:%02d:%02d", seconds / 3_600, seconds / 60 % 60, seconds % 60)
@@ -4403,6 +4533,19 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
             path.lineTo(4, 18);
             path.close();
         }
+        return centeredIcon(path, 20);
+    }
+
+    // Green round surface for start buttons, matching the ride play button.
+    private Drawable greenStartBackground() {
+        GradientDrawable shape = shape(START_GREEN, 26, 0);
+        shape.setStroke(dp(2), START_EDGE);
+        return new RippleDrawable(ColorStateList.valueOf(0x33102519), shape, null);
+    }
+
+    private Drawable stopIcon() {
+        Path path = new Path();
+        path.addRoundRect(3, 3, 17, 17, 1, 1, Path.Direction.CW);
         return centeredIcon(path, 20);
     }
 

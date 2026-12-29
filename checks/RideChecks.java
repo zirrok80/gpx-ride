@@ -467,12 +467,79 @@ public final class RideChecks {
     }
 
     private static void checkWorkouts() {
-        require(Workout.PLANS.stream().map(plan -> plan.duration() / 60_000).toList().equals(List.of(30L, 45L, 37L)),
+        require(Workout.PLANS.stream().limit(14).map(plan -> plan.duration() / 60_000).toList()
+            .equals(List.of(30L, 45L, 82L, 85L, 90L, 55L, 33L, 37L, 60L, 60L, 85L, 120L, 31L, 30L)),
             "workout durations");
-        var plan = new Workout.Plan("test", "Test", List.of(
+        require(Workout.PLANS.stream().map(Workout.Plan::id).distinct().count() == Workout.PLANS.size(),
+            "workout ids are unique");
+        int catalogSize = 0;
+        for (Workout.Category category : Workout.Category.values()) {
+            var plans = Workout.plansIn(category);
+            require(!plans.isEmpty(), "workout category has plans: " + category.title);
+            catalogSize += plans.size();
+            long previousDuration = 0;
+            for (var listed : plans) {
+                require(listed.category() == category && listed.duration() >= previousDuration
+                    && listed.blocks().stream().allMatch(block -> block.millis() > 0 && block.percentFtp() > 0),
+                    "valid workout blocks, category and order: " + listed.id());
+                previousDuration = listed.duration();
+            }
+        }
+        require(catalogSize == Workout.PLANS.size(), "category pages list every plan");
+
+        checkWorkoutDuration("active-recovery", Workout.Category.RECOVERY, 115 * 60);
+        checkWorkoutDuration("recovery-ride-with-activations", Workout.Category.RECOVERY, 50 * 60);
+        checkWorkoutDuration("6x2-vo2-max", Workout.Category.VO2_MAX, 62 * 60);
+        checkWorkoutDuration("lox", Workout.Category.VO2_MAX, 60 * 60);
+        checkWorkoutDuration("vo2-max-4x4-4020", Workout.Category.VO2_MAX, 48 * 60);
+        checkWorkoutDuration("the-ganna", Workout.Category.VO2_MAX, 50 * 60);
+        checkWorkoutDuration("4020s-1", Workout.Category.VO2_MAX, 50 * 60 + 50);
+        checkWorkoutDuration("high-cadence-recovery", Workout.Category.RECOVERY, 45 * 60);
+        checkWorkoutDuration("endurance-double-shift", Workout.Category.ENDURANCE, 90 * 60);
+        checkWorkoutDuration("varied-tempo-2", Workout.Category.TEMPO, 60 * 60);
+        checkWorkoutDuration("sweet-spot-anchor", Workout.Category.TEMPO, 70 * 60);
+        checkWorkoutDuration("2x20-ftp-intervals", Workout.Category.THRESHOLD, 80 * 60);
+        checkWorkoutDuration("vo2-max-3x3", Workout.Category.VO2_MAX, 38 * 60);
+        checkWorkoutDuration("fun-sprints-and-fast-legs", Workout.Category.SPRINT, 24 * 60 + 30);
+        checkWorkoutDuration("sprint", Workout.Category.SPRINT, 60 * 60);
+        checkWorkoutDuration("renewal", Workout.Category.RECOVERY, 30 * 60);
+        checkWorkoutDuration("30-second-leg-activators", Workout.Category.RECOVERY, 47 * 60);
+        checkWorkoutDuration("aerobic-triple-rhythm", Workout.Category.ENDURANCE, 30 * 60);
+        checkWorkoutDuration("endurance-marathon-builder", Workout.Category.ENDURANCE, 93 * 60);
+        checkWorkoutDuration("resilience-ride", Workout.Category.TEMPO, 27 * 60);
+        checkWorkoutDuration("double-sweet-anchor", Workout.Category.TEMPO, 70 * 60);
+        checkWorkoutDuration("over-unders-4x4", Workout.Category.THRESHOLD, 39 * 60 + 30);
+        checkWorkoutDuration("threshold-power-forge", Workout.Category.THRESHOLD, 72 * 60);
+        checkWorkoutDuration("vo2-blast", Workout.Category.VO2_MAX, 45 * 60);
+        checkWorkoutDuration("vo2-max-3min-2min", Workout.Category.VO2_MAX, 74 * 60);
+        checkWorkoutDuration("anaerobic-blasts", Workout.Category.SPRINT, 26 * 60);
+        checkWorkoutDuration("microbursts-10-20-30", Workout.Category.SPRINT, 47 * 60);
+        checkWorkoutDuration("control-the-burn", Workout.Category.THRESHOLD, 15 * 60 + 20);
+        checkWorkoutDuration("make-it-sting", Workout.Category.SPRINT, 15 * 60 + 30);
+        checkWorkoutDuration("brisk-burn", Workout.Category.TEMPO, 16 * 60);
+        checkWorkoutDuration("atovers", Workout.Category.THRESHOLD, 20 * 60);
+        checkWorkoutDuration("speed-surge", Workout.Category.VO2_MAX, 25 * 60);
+        checkWorkoutDuration("terrain-toner", Workout.Category.ENDURANCE, 26 * 60);
+        checkWorkoutDuration("emilys-short-mix", Workout.Category.VO2_MAX, 30 * 60);
+        checkWorkoutDuration("on-the-count-of-three-30", Workout.Category.VO2_MAX, 30 * 60 + 40);
+
+        var shortPlans = Workout.shortPlans();
+        require(shortPlans.stream().map(Workout.Plan::duration).toList().equals(
+            shortPlans.stream().map(Workout.Plan::duration).sorted().toList()), "short workouts sorted by duration");
+        require(shortPlans.stream().allMatch(entry -> entry.duration() <= 1_800_000)
+            && shortPlans.size() == Workout.PLANS.stream().filter(entry -> entry.duration() <= 1_800_000).count()
+            && shortPlans.stream().anyMatch(entry -> entry.id().equals("workout:emilys-short-mix"))
+            && shortPlans.stream().noneMatch(entry -> entry.id().equals("workout:on-the-count-of-three-30")),
+            "short workouts include the 30-minute boundary and exclude longer plans");
+
+        var plan = new Workout.Plan("test", "Test", Workout.Category.ENDURANCE, List.of(
             new Workout.Block("Arbeit", 30_000, 100), new Workout.Block("Erholung", 30_000, 50)));
         var session = new Workout.Session(plan, 200);
+        require(session.remaining() == 30_000 && session.totalRemaining() == 60_000,
+            "workout starts with separate block and total clocks");
         session.advance(8_000, 500, 140, 140);
+        require(session.remaining() == 22_000 && session.totalRemaining() == 52_000,
+            "both countdowns follow the same elapsed workout time");
         session.advance(13_999, 500, 140, 140);
         require(session.hint() == Workout.Hint.NONE, "workout waits for a sustained deviation");
         session.advance(14_000, 1, 140, 140);
@@ -496,10 +563,18 @@ public final class RideChecks {
         paused.advance(20_000, 500, 140, 140);
         paused.advance(27_000, 500, 140, 140);
         paused.resetHint();
+        require(paused.totalRemaining() == 33_000, "workout pause keeps the total countdown");
         paused.advance(27_100, 100, 140, 140);
         require(paused.hint() == Workout.Hint.NONE && paused.remaining() == 2_900, "workout resume keeps elapsed time");
         paused.advance(60_500, 500, 0, 0);
-        require(paused.remaining() == 0, "workout finishes at its duration regardless of power");
+        require(paused.remaining() == 0 && paused.totalRemaining() == 0,
+            "both countdowns reach zero at the end of the workout");
+    }
+
+    private static void checkWorkoutDuration(String id, Workout.Category category, int seconds) {
+        var plan = Workout.plansIn(category).stream().filter(entry -> entry.id().equals("workout:" + id))
+            .findFirst().orElseThrow(() -> new AssertionError("Missing workout: " + id));
+        require(plan.duration() == seconds * 1_000L, "workout duration: " + id);
     }
 
     private static Route route(String xml) throws Exception {

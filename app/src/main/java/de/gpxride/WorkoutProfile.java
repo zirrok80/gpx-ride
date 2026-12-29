@@ -12,6 +12,7 @@ final class WorkoutProfile extends View {
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private Workout.Plan plan;
     private Workout.Summary result;
+    private PowerZones zones;
     private long elapsed = -1;
 
     WorkoutProfile(Context context) {
@@ -19,9 +20,10 @@ final class WorkoutProfile extends View {
         setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
     }
 
-    void show(Workout.Plan plan, Workout.Summary result) {
+    void show(Workout.Plan plan, Workout.Summary result, PowerZones zones) {
         this.plan = plan;
         this.result = result;
+        this.zones = zones;
         progress(-1);
     }
 
@@ -42,15 +44,20 @@ final class WorkoutProfile extends View {
             long end = start + block.millis();
             float left = start * millisToPixels;
             float right = end * millisToPixels;
+            float inset = Math.min(dp(1), (right - left) / 4);
             var summary = result == null ? null : result.blocks().get(i);
-            int goal = summary == null ? block.percentFtp() : summary.target();
+            int goal = summary == null
+                ? (zones == null ? block.percentFtp() : block.watts(zones.ftp))
+                : summary.target();
             boolean current = elapsed >= start && elapsed < end;
-            paint.setColor(current ? RideColors.ACCENT : 0xff376b51);
-            canvas.drawRoundRect(left + dp(1), bottom - goal * scale, right - dp(1), bottom, dp(3), dp(3), paint);
+            paint.setColor(zones == null
+                ? (current ? RideColors.ACCENT : 0xff376b51)
+                : PowerZones.zone(zones.count(), zones.indexFor(goal)).color());
+            canvas.drawRoundRect(left + inset, bottom - goal * scale, right - inset, bottom, dp(3), dp(3), paint);
             if (summary != null && summary.average() != null) {
                 paint.setColor(RideColors.INK);
                 float actual = bottom - summary.average() * scale;
-                canvas.drawRect(left + dp(1), actual - dp(1), right - dp(1), actual + dp(1), paint);
+                canvas.drawRect(left + inset, actual - dp(1), right - inset, actual + dp(1), paint);
             }
             start = end;
         }
@@ -65,7 +72,8 @@ final class WorkoutProfile extends View {
         int max = 1;
         for (int i = 0; i < plan.blocks().size(); i++) {
             if (result == null) {
-                max = Math.max(max, plan.blocks().get(i).percentFtp());
+                var block = plan.blocks().get(i);
+                max = Math.max(max, zones == null ? block.percentFtp() : block.watts(zones.ftp));
             } else {
                 var block = result.blocks().get(i);
                 max = Math.max(max, block.target());

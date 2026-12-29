@@ -87,13 +87,17 @@ Bei einem Zwift Ride V2 ab Firmware 1.3 kann es nötig sein, die Lenkerknöpfe z
 
 ## Workouts
 
-Unter **Fahrt wählen → Workout** stehen **Recovery (30 min)**, **Grundlage (45 min)** und **VO₂max (37 min)** zur Auswahl. Die Vorschau zeigt Ablauf und Zielwattwerte für die vorhandene FTP aus dem Fahrprofil. Das FTP-Feld in der Vorschau gilt für die ausgewählte Einheit.
+Unter **Fahrt wählen → Workout** findest du sechs Kategorien mit eigenen Symbolen. In **Erholung**, **Ausdauer**, **Tempo & Sweet Spot**, **Schwelle**, **VO₂max** und **Sprint & Anaerob** sind die Einheiten nach Dauer sortiert. Die Vorschau zeigt Ablauf und Zielwattwerte für die vorhandene FTP aus dem Fahrprofil. Das FTP-Feld in der Vorschau gilt für die ausgewählte Einheit.
+
+Über **Bis 30 Minuten** kommst du direkt zu den kürzesten Einheiten. Die Liste zeigt Dauer, Trainingskategorie und Leistungsprofil. Beispiele sind **Control the Burn** (15 min 20 s), **At/Overs** (20 min) und **Emily’s Short Mix** (30 min).
+
+Leistungsrampen werden in GPX Ride als gleichmäßige Abschnitte mit mittlerem Wattziel gefahren. Trittfrequenzangaben im Ablauf sind Hinweise.
 
 Mit **Workout öffnen** bereitest du die Einheit vor. Die mitgelieferte **Silbersee-Runde** führt auf 1,07 km Asphalt am Bergsee entlang. Die Strecke bleibt eben, und nach jeder Runde geht es durchgehend weiter. Das 3D-Modell ist offline verfügbar. Über **2D** und **3D** wechselst du jederzeit die Ansicht. Die App merkt sich die Auswahl je Fahrerprofil.
 
-Im Querformat öffnet das Symbol mit den vier Ecken die 3D-Welt im Vollbild. Oben stehen Intervallzeit, Zielwatt, aktuelle Leistung, Trittfrequenz und Puls. Unten zeigt das Balkenprofil die Wattvorgaben mit dem aktiven Abschnitt und der aktuellen Position im Workout. Über das Eckensymbol oder die Zurück-Geste kehrst du zur geteilten Ansicht zurück. Der Puls erscheint auch in der geteilten Ansicht, sobald der Pulsmesser Daten liefert.
+Zielwatt, aktuelle Watt und die Restzeit des laufenden Intervalls stehen groß nebeneinander. Im Querformat öffnet das Symbol mit den vier Ecken die 3D-Welt im Vollbild. Dort stehen diese drei Werte mittig über der Strecke. Die Restzeit des gesamten Workouts, Trittfrequenz und Puls findest du oben. Unten zeigt das Balkenprofil die Wattvorgaben mit dem aktiven Abschnitt und der aktuellen Position im Workout. Über das Eckensymbol oder die Zurück-Geste kehrst du zur geteilten Ansicht zurück. Der Puls erscheint auch in der geteilten Ansicht, sobald der Pulsmesser Daten liefert.
 
-Die Zeit steuert die Blockwechsel, und du fährst im manuellen Modus mit der Leistung deiner Wahl. Die Hinweise neben der Live-Leistung erscheinen bei längeren Abweichungen. Die Toleranz beträgt 10 % des Ziels, mindestens 10 W. Nach einem Blockwechsel hast du acht Sekunden Zeit, dich einzupendeln. Bei einer Pause steht auch die Trainingsuhr.
+Die Zeit steuert die Blockwechsel, und du fährst im manuellen Modus mit der Leistung deiner Wahl. Die Hinweise neben der Live-Leistung erscheinen bei längeren Abweichungen. Die Toleranz beträgt 10 % des Ziels, mindestens 10 W. Nach einem Blockwechsel hast du acht Sekunden Zeit, dich einzupendeln. Start, Pause und Stopp findest du unten links. Beide Restzeiten stehen während einer Pause still.
 
 Im Ergebnis stehen Soll- und Ist-Leistung pro Abschnitt und die gemessene Zeit im Zielbereich. Du kannst auch eine vorzeitig beendete Einheit speichern. Über **Gespeicherte Einheiten** auf der Workout-Vorschau öffnest du die früheren Ergebnisse dieses Fahrerprofils.
 
