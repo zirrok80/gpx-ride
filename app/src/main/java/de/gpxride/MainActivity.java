@@ -2226,9 +2226,121 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         if (demoAvailable) {
             settingsDemo = option(app, RideIcon.ROUTE, "Demo-Strecke laden", null, v -> openDemo());
         }
+        app.addView(metricRule(), start(-1, 1, 54));
+        updateSummary = text(installedVersion(), 13, DIM, false);
+        option(app, RideIcon.INFO, "Über", updateSummary, v -> showAbout());
         addSource(content, osmAttribution());
         if (dummyMode) addSource(content, mapCredit("Werne · Mapzen Terrain Tiles", "https://registry.opendata.aws/terrain-tiles/"));
         addSource(content, mapCredit("3D-Gelände · Mapterhorn und Datenquellen", "https://mapterhorn.com/attribution/"));
+    }
+
+    private TextView updateSummary;
+    private AlertDialog about;
+    private boolean checkingUpdate;
+    private String updateStatus = "Noch nicht geprüft";
+    private String updateUrl;
+
+    private String installedVersion() {
+        try {
+            return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+        } catch (android.content.pm.PackageManager.NameNotFoundException impossible) {
+            throw new IllegalStateException(impossible);
+        }
+    }
+
+    private void showAbout() {
+        about = new AlertDialog.Builder(this).setTitle("Über GPX Ride")
+            .setMessage(" ")
+            .setNegativeButton("Schließen", null)
+            .setNeutralButton("Prüfen", null)
+            .setPositiveButton("Download", (dialog, which) -> {
+                try {
+                    startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(updateUrl)));
+                } catch (android.content.ActivityNotFoundException e) {
+                    toast("Kein Browser verfügbar");
+                }
+            }).create();
+        about.setOnDismissListener(dialog -> { if (about == dialog) about = null; });
+        showSheet(about);
+        about.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v -> checkUpdate());
+        if (!checkingUpdate && !updateCheckedToday()) checkUpdate();
+        renderAbout();
+    }
+
+    private boolean updateCheckedToday() {
+        long age = System.currentTimeMillis() - riders.getLong("updateChecked", 0);
+        return age >= 0 && age < 86_400_000L;
+    }
+
+    private void renderAbout() {
+        updateSummary.setText(updateUrl == null ? installedVersion() : "Update verfügbar");
+        if (about == null) return;
+        String status = checkingUpdate ? "Suche nach Updates …" : updateStatus;
+        about.setMessage("Installiert: " + installedVersion() + (dummyMode ? " (Dummy)" : "")
+            + "\n\n" + status + (dummyMode ? "\n\nGitHub-Releases sind nur für die Handy-App." : ""));
+        about.getButton(AlertDialog.BUTTON_NEUTRAL).setEnabled(!checkingUpdate);
+        about.getButton(AlertDialog.BUTTON_POSITIVE).setVisibility(
+            !dummyMode && !checkingUpdate && updateUrl != null ? View.VISIBLE : View.GONE);
+    }
+
+    private void checkUpdate() {
+        if (checkingUpdate) return;
+        checkingUpdate = true;
+        renderAbout();
+        String installed = installedVersion();
+        new Thread(() -> {
+            try {
+                var connection = (java.net.HttpURLConnection) new java.net.URL(
+                    "https://api.github.com/repos/zirrok80/gpx-ride/releases/latest").openConnection();
+                connection.setConnectTimeout(8000);
+                connection.setReadTimeout(8000);
+                connection.setRequestProperty("User-Agent", "GPX-Ride/" + installed);
+                org.json.JSONObject release;
+                try (var input = connection.getInputStream();
+                     var reader = new java.io.BufferedReader(new java.io.InputStreamReader(input, "UTF-8"))) {
+                    StringBuilder json = new StringBuilder();
+                    char[] buffer = new char[4096];
+                    for (int n; (n = reader.read(buffer)) != -1;) {
+                        if (json.length() + n > 524288) throw new java.io.IOException();
+                        json.append(buffer, 0, n);
+                    }
+                    release = new org.json.JSONObject(json.toString());
+                } finally {
+                    connection.disconnect();
+                }
+                String tag = release.getString("tag_name");
+                String url = AppRelease.DOWNLOAD + tag + "/GPX-Ride.apk";
+                boolean newer = AppRelease.newer(tag, installed);
+                if (newer) {
+                    var assets = release.getJSONArray("assets");
+                    boolean found = false;
+                    for (int i = 0; i < assets.length(); i++) {
+                        if (url.equals(assets.getJSONObject(i).optString("browser_download_url"))) found = true;
+                    }
+                    if (!found) throw new java.io.IOException();
+                }
+                String status = newer ? "Update verfügbar: " + tag.substring(1) + "\n\n"
+                    + release.optString("body", "").trim() : "Du bist auf dem neuesten Stand.";
+                runOnUiThread(() -> finishUpdateCheck(status.trim(), newer ? url : null));
+            } catch (java.io.IOException | org.json.JSONException | IllegalArgumentException e) {
+                runOnUiThread(() -> finishUpdateCheck(null, null));
+            }
+        }, "release-check").start();
+    }
+
+    private void finishUpdateCheck(String status, String url) {
+        if (isDestroyed() || isFinishing()) return;
+        checkingUpdate = false;
+        if (status != null) {
+            riders.edit().putLong("updateChecked", System.currentTimeMillis())
+                .putString("updateVersion", installedVersion()).putString("updateStatus", status)
+                .putString("updateUrl", url).apply();
+        }
+        updateStatus = status == null ? "Update-Prüfung fehlgeschlagen. Bitte erneut prüfen." : status;
+        updateUrl = url;
+        renderAbout();
+        if (url != null && !dummyMode && about == null && rideUiVisible && hasWindowFocus()
+                && visibleSubpage == null && !running && elapsedMs == 0 && !importing) showAbout();
     }
 
     private void addSource(LinearLayout content, TextView sources) {
@@ -4407,6 +4519,13 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
     @Override protected void onStart() {
         super.onStart();
         rideUiVisible = true;
+        if (installedVersion().equals(riders.getString("updateVersion", "")) && updateCheckedToday()) {
+            updateStatus = riders.getString("updateStatus", updateStatus);
+            updateUrl = riders.getString("updateUrl", null);
+            renderAbout();
+        } else if (!dummyMode && !running && elapsedMs == 0) {
+            checkUpdate();
+        }
         requestWind();
         refreshData();
         if (finishedRide != null && !rideSaved && rideDecision == null) showRideDecision(false, null);

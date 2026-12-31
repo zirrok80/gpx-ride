@@ -8,6 +8,13 @@ import java.util.List;
 
 public final class RideChecks {
     public static void main(String[] args) throws Exception {
+        require(AppRelease.newer("v0.1.10", "0.1.9"), "numeric patch update");
+        require(!AppRelease.newer("v0.1.14", "0.1.14"), "same release");
+        require(!AppRelease.newer("v0.1.99", "0.2.0"), "no downgrade");
+        try {
+            AppRelease.newer("v1.0.0-beta", "0.1.14");
+            throw new AssertionError("unexpected release tag");
+        } catch (IllegalArgumentException expected) { }
         checkWorkouts();
         checkWorkoutCircuit();
         var coast = new Coastline();

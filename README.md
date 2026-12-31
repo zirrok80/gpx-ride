@@ -2,6 +2,12 @@
 
 Android-App ab Android 12 für eigene Indoor-Routen mit dem Wahoo KICKR CORE 2 und den Schaltknöpfen des Zwift Ride. Die App zeigt die Strecke auf OpenStreetMap, die virtuelle Position, das Höhenprofil, Watt, Trittfrequenz, Tempo, Steigung, Restdistanz, Gang und Puls. Die Variante mit Beispielstrecke kann zusätzlich eine Fahrt mit simulierten Fahrdaten anzeigen.
 
+## App-Updates
+
+Unter **Einstellungen → App → Über** stehen die installierte Version und der Update-Status. **Prüfen** fragt das neueste öffentliche [GitHub-Release](https://github.com/zirrok80/gpx-ride/releases/latest) ab. Die Handy-App prüft auch beim Öffnen außerhalb einer Fahrt und speichert erfolgreiche Ergebnisse für 24 Stunden. Dafür werden keine Fahrtdaten übertragen. Der Dummy prüft nur beim Aufruf von „Über“ und bietet keine Handy-APK an.
+
+Bei einem Update öffnet **Download** die APK im Browser. Die heruntergeladene Datei öffnen und das Update in Android bestätigen. Die bisherige App nicht deinstallieren. Für die Erkennung müssen stabile Releases einen Tag wie `v0.1.15` und den Anhang `GPX-Ride.apk` haben.
+
 ## Mehrere Personen auf einem Gerät
 
 Tippe unter **Einstellungen** auf die Profilkarte. Der grüne Haken markiert das aktive Profil. Tippe auf einen Namen, um zu wechseln, oder auf den Stift daneben, um das Profil umzubenennen. So gibst du auch dem ersten Profil „Fahrer 1“ deinen Namen. Über **Neues Profil erstellen** legst du ein weiteres Profil an und wechselst direkt dorthin. Die App merkt sich die Auswahl und zeigt den Namen unter dem Streckentitel an.

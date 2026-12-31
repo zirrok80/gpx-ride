@@ -7,7 +7,7 @@ import android.graphics.drawable.shapes.PathShape;
 
 enum RideIcon {
     SETTINGS, ROUTE, HISTORY, STATS, RIDER, DISPLAY, TRAINER, CONTROL, HEART,
-    POWER, CLIMB, CUP, ADD, NEXT, SWAP, DELETE, TARGET, LUNGS;
+    POWER, CLIMB, CUP, ADD, NEXT, SWAP, DELETE, TARGET, LUNGS, INFO;
 
     ShapeDrawable draw(int pixels, int color) {
         Path p = new Path();
@@ -40,6 +40,11 @@ enum RideIcon {
                 p.addCircle(12, 7, 4, Path.Direction.CW);
                 p.moveTo(4, 21);
                 p.cubicTo(4, 12, 20, 12, 20, 21);
+            }
+            case INFO -> {
+                p.addCircle(12, 12, 9, Path.Direction.CW);
+                line(p, 12,7, 12,8);
+                line(p, 12,11, 12,17);
             }
             case DISPLAY -> {
                 p.addRoundRect(2, 4, 22, 17, 3, 3, Path.Direction.CW);
