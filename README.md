@@ -31,7 +31,7 @@ Komoot-Strecken werden als GPX-Datei importiert. Komoot verlangt für den Export
 
 ### GPX World Studio
 
-Ab GPX Ride **0.1.14** kannst du den `.gpxworld`-Export aus GPX World Studio aufs Gerät kopieren und unter **Touren → GPX World importieren** auswählen. Die Strecke erscheint in der gemeinsamen Tourenbibliothek. Der Bibliothekseintrag zeigt, wie viel Platz das entpackte 3D-Modell belegt. Tippe in der Fahransicht auf **3D**, sobald die Schaltfläche verfügbar ist. Die 3D-Fahrt funktioniert offline. Trainer, Aktivitäten, Favoriten, Segmente und Geister funktionieren wie bei anderen importierten Touren.
+Ab GPX Ride **0.1.16** kannst du den `.gpxworld`-Export aus GPX World Studio aufs Gerät kopieren und unter **Touren → GPX World importieren** auswählen. Die Strecke erscheint in der gemeinsamen Tourenbibliothek. Die App liest Paketversion 2. Ältere Pakete im Studio neu exportieren und erneut importieren. Der Bibliothekseintrag zeigt, wie viel Platz das entpackte 3D-Modell belegt. Tippe in der Fahransicht auf **3D**, sobald die Schaltfläche verfügbar ist. Die 3D-Fahrt funktioniert offline. Trainer, Aktivitäten, Favoriten, Segmente und Geister funktionieren wie bei anderen importierten Touren.
 
 Importierst du ein neu gerendertes Paket mit derselben Fahrlinie und denselben Höhen, ersetzt es die bisherigen 3D-Daten. Fahrten, Bestzeiten und Segmentdefinitionen bleiben der Strecke zugeordnet. Eine geänderte Fahrlinie oder geänderte Höhen ergeben eine eigene Tour. Der Papierkorb entfernt auch das installierte 3D-Paket. Die Originaldatei und gespeicherte Fahrten bleiben erhalten.
 
