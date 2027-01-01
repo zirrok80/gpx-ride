@@ -12,6 +12,8 @@ import java.util.List;
 /** Index of a Studio world. Filament loads only the required geometry sections. */
 final class StudioWorld {
     private record Part(double begin, RoadView.Model model) {}
+    /** Filament hides geometry tiles beyond this distance. Sections reach a few hundred meters ahead. */
+    private static final double VIEW_DISTANCE = 900;
     private final List<Part> parts = new ArrayList<>();
 
     static StudioWorld read(Context context, RoadView.PreparedScene preview, Route route) throws Exception {
@@ -29,7 +31,7 @@ final class StudioWorld {
         var origin = data.getJSONObject("origin");
         var sections = data.getJSONArray("sections");
         double length = data.getDouble("length");
-        if (data.getInt("version") != 1 || !"east-up-south".equals(data.getString("axis"))
+        if (data.getInt("version") != (preview.folder == null ? 1 : 2) || !"east-up-south".equals(data.getString("axis"))
                 || path.length() != route.points.size() || path.length() < 2 || sections.length() == 0
                 || length <= 0 || length > 100000 || sections.length()>256 || !Double.isFinite(length) || Math.abs(length - route.length) > 0.01 * length
                 || Math.abs(origin.getDouble("latitude") - route.points.get(0).lat()) > .000001
@@ -47,20 +49,14 @@ final class StudioWorld {
         for (int i = 0; i < sections.length(); i++) {
             var section = sections.getJSONObject(i);
             String name = section.getString("file");
-            String prefix = preview.folder == null ? "" : "sections/";
-            if (!name.equals(prefix + "part-" + i + ".glb")) throw new IOException("Unknown Studio asset");
+            if (!name.equals("part-" + i + (preview.folder == null ? ".glb" : ".gltf"))) throw new IOException("Unknown Studio asset");
             File file = preview.folder == null ? null : new File(preview.folder,name);
             String asset = file == null ? preview.asset(name) : null;
             if (file == null) {
                 try (var fd = context.getAssets().openFd(asset)) {
                     if (fd.getLength() < 28) throw new IOException("Missing Studio geometry");
                 }
-            } else {
-                try (var model = new java.io.DataInputStream(new FileInputStream(file))) {
-                    if (file.length()<28 || model.readInt()!=0x676c5446 || Integer.reverseBytes(model.readInt())!=2
-                            || Integer.reverseBytes(model.readInt())!=file.length()) throw new IOException("Invalid GLB");
-                }
-            }
+            } else if (!file.isFile()) throw new IOException("Missing Studio section");
             double begin = section.getDouble("begin") / length * route.length;
             double start = section.getDouble("start") / length * route.length;
             double end = Math.min(route.length, section.getDouble("end") / length * route.length);
@@ -84,7 +80,7 @@ final class StudioWorld {
                 track[offset+3] = 2; // The GPX line also follows narrow cycle paths.
             }
             world.parts.add(new Part(begin, new RoadView.Model(asset, file, origin.getDouble("latitude"),
-                origin.getDouble("longitude"), start, end, track, 105)));
+                origin.getDouble("longitude"), start, end, track, VIEW_DISTANCE)));
         }
         if (!world.parts.get(world.parts.size()-1).model().covers(route.length)) throw new IOException("Missing end");
         return world;

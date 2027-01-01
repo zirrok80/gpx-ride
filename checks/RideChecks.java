@@ -7,6 +7,29 @@ import java.util.HexFormat;
 import java.util.List;
 
 public final class RideChecks {
+    /** Reference data from tilecodec.py in GPX World Studio. */
+    private static void checkStudioTiles() throws Exception {
+        byte[] tile = HexFormat.of().parseHex("47575431780000000600000002010201060000000000803f000000000000000000000002040600030403030000000000"
+            + "003a0000000000000000ff00ffa7f44b00000000ff0014332000000000ffffc0f73f1211010103010203000000000080"
+            + "3f0000000000000000fefd06000000fd00020001000a0b0400000001040102030000000000803f0000000000000000fe"
+            + "fb0101010000908f000101120b05000000fe00fd01000101030203030000000000803f0000000000000000c0bf02ffff"
+            + "00000000bf003bff000000010080bf4600000000000003020400030000000000803efdfffffffeffffff");
+        byte[] expected = HexFormat.of().parseHex("000001000200020001000000000028c10000a03f0000964300009840000000c00000484100000000000000000000f0c0"
+            + "7f8105000001ff0003020100ff0009ff01c803ff00000000e07f20804000000000002000e0ff00000100020003000000"
+            + "0000c03e00009a42000086400000a440000040400000003e");
+        require(Arrays.equals(expected, TileCodec.decode(tile, 1 << 20)), "Studio tile");
+        for (byte[] damaged : List.of(Arrays.copyOf(tile, tile.length - 1), Arrays.copyOf(tile, 40), new byte[12])) {
+            try {
+                TileCodec.decode(damaged, 1 << 20);
+                throw new AssertionError("damaged tile accepted");
+            } catch (java.io.IOException rejected) { }
+        }
+        try {
+            TileCodec.decode(tile, 16);
+            throw new AssertionError("oversized tile accepted");
+        } catch (java.io.IOException rejected) { }
+    }
+
     public static void main(String[] args) throws Exception {
         require(AppRelease.newer("v0.1.10", "0.1.9"), "numeric patch update");
         require(!AppRelease.newer("v0.1.14", "0.1.14"), "same release");
@@ -15,6 +38,7 @@ public final class RideChecks {
             AppRelease.newer("v1.0.0-beta", "0.1.14");
             throw new AssertionError("unexpected release tag");
         } catch (IllegalArgumentException expected) { }
+        checkStudioTiles();
         checkWorkouts();
         checkWorkoutCircuit("silbersee", 1_065);
         checkWorkoutCircuit("costa-serena", 2_377);

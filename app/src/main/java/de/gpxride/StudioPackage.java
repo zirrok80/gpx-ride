@@ -16,10 +16,12 @@ import java.util.stream.Collectors;
 import java.util.zip.ZipInputStream;
 import org.json.JSONObject;
 
-/** Import a version 1 Studio archive into private storage, never into the APK assets. */
+/** Import a version 2 Studio archive into private storage, never into the APK assets. */
 final class StudioPackage {
     private static final int MIB = 1024 * 1024;
-    private static final int MAX_PARTS = 256;
+    // 256 sections plus the geometry tiles and textures they share.
+    private static final int MAX_ENTRIES = 1600;
+    private static final String SHARED = "tiles/[0-9]{1,4}\\.bin|textures/[0-9]{1,3}\\.(jpg|png)";
     private static final long MAX_BYTES = 2048L * MIB;
 
     record Installed(String routeId, Route route, RoadView.PreparedScene scene, long bytes) {}
@@ -53,7 +55,8 @@ final class StudioPackage {
         try {
             var hash = MessageDigest.getInstance("SHA-256");
             var names = new HashSet<String>();
-            Files.createDirectory(new File(tmp,"sections").toPath());
+            Files.createDirectory(new File(tmp,"tiles").toPath());
+            Files.createDirectory(new File(tmp,"textures").toPath());
             long total = 0;
             try (var source = context.getContentResolver().openInputStream(uri)) {
                 if (source == null) throw new IOException("Package unavailable");
@@ -65,17 +68,25 @@ final class StudioPackage {
                         int limit = switch (name) {
                             case "manifest.json", "route.gpx" -> 12*MIB;
                             case "elevation.json", "preview.jpg" -> 4*MIB;
-                            default -> name.matches("sections/part-[0-9]{1,3}\\.glb") ? 128*MIB : 0;
+                            default -> name.matches("part-[0-9]{1,3}\\.gltf") ? 8*MIB
+                                : !name.matches(SHARED) ? 0 : name.endsWith(".bin") ? 64*MIB : 8*MIB;
                         };
-                        if (limit == 0 || !names.add(name) || names.size() > MAX_PARTS+4) {
+                        if (limit == 0 || !names.add(name) || names.size() > MAX_ENTRIES) {
                             throw new IOException("Unexpected entry");
                         }
                         int count = 0;
-                        try (var target = new BufferedOutputStream(new FileOutputStream(new File(tmp,name)))) {
+                        boolean tile = name.endsWith(".bin");
+                        var packed = new ByteArrayOutputStream();
+                        try (var target = tile ? packed : new BufferedOutputStream(new FileOutputStream(new File(tmp,name)))) {
                             for (int n; (n = zip.read(buffer)) != -1;) {
-                                if ((count += n) > limit || (total += n) > MAX_BYTES) throw new IOException("Oversized package");
+                                if ((count += n) > limit || (tile ? total : (total += n)) > MAX_BYTES) throw new IOException("Oversized package");
                                 target.write(buffer,0,n);
                             }
+                        }
+                        if (tile) {
+                            byte[] geometry = TileCodec.decode(packed.toByteArray(), 128*MIB);
+                            if ((total += geometry.length) > MAX_BYTES) throw new IOException("Oversized package");
+                            Files.write(new File(tmp,name).toPath(), geometry);
                         }
                         zip.closeEntry();
                     }
@@ -84,8 +95,8 @@ final class StudioPackage {
                 }
             }
             var json = manifest(tmp);
-            if (!names.contains("preview.jpg") || !names.contains("elevation.json")
-                    || names.size() != 4 + json.getJSONArray("sections").length()) throw new IOException("Incomplete archive");
+            if (!names.contains("preview.jpg") || !names.contains("elevation.json")) throw new IOException("Incomplete archive");
+            for (int i = 0; i < json.getJSONArray("sections").length(); i++) checkSection(tmp, names, "part-" + i + ".gltf");
             Installed staged = read(context, tmp, json, total);
             String folder = "package-" + RouteLibrary.hex(hash.digest());
             var scene = scene(context, folder, staged.scene().title);
@@ -93,6 +104,23 @@ final class StudioPackage {
             return new Installed(staged.routeId(), staged.route(), scene, total);
         } finally {
             if (tmp.exists()) remove(tmp);
+        }
+    }
+
+    /** Sections may only refer to files of their own package. */
+    private static void checkSection(File folder, Set<String> names, String name) throws Exception {
+        if (!names.contains(name)) throw new IOException("Missing section");
+        var section = new JSONObject(new String(Files.readAllBytes(new File(folder, name).toPath()), StandardCharsets.UTF_8));
+        for (String list : new String[] {"buffers", "images"}) {
+            var items = section.optJSONArray(list);
+            for (int i = 0; items != null && i < items.length(); i++) {
+                var item = items.getJSONObject(i);
+                String uri = item.getString("uri");
+                if (!uri.matches(SHARED) || !names.contains(uri)) throw new IOException("Missing shared file");
+                if (list.equals("buffers") && item.getLong("byteLength") != new File(folder, uri).length()) {
+                    throw new IOException("Unexpected geometry size");
+                }
+            }
         }
     }
 

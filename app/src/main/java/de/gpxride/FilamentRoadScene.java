@@ -25,6 +25,7 @@ import com.google.android.filament.gltfio.Gltfio;
 import com.google.android.filament.gltfio.ResourceLoader;
 import com.google.android.filament.gltfio.UbershaderProvider;
 
+import java.io.File;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
@@ -64,6 +65,8 @@ final class FilamentRoadScene implements RoadView.Scene, UiHelper.RendererCallba
     private Surface window;
     private FilamentAsset model, pendingAsset, ghost;
     private boolean preloading;
+    private static final float SHADOW_DISTANCE = 105;
+    private float sunShadowFar;
     private long loadStarted, sampleStart;
     private int sampleFrames;
 
@@ -153,8 +156,7 @@ final class FilamentRoadScene implements RoadView.Scene, UiHelper.RendererCallba
         scene.setSkybox(sky);
         scene.setIndirectLight(ambient);
         sun = EntityManager.get().create();
-        new LightManager.Builder(LightManager.Type.DIRECTIONAL).color(1, .94f, .84f)
-            .intensity(62_000).direction(-0.49f, -0.75f, -0.44f).castShadows(true).build(engine, sun);
+        buildSun(0);
         scene.addEntity(sun);
 
         materials = new UbershaderProvider(engine);
@@ -180,6 +182,7 @@ final class FilamentRoadScene implements RoadView.Scene, UiHelper.RendererCallba
         try {
             loadStarted = android.os.SystemClock.elapsedRealtime();
             pendingAsset = assets.createAsset(modelData(texture.getContext(), replacement));
+            if (pendingAsset != null && replacement.file() != null) addSharedFiles(pendingAsset, replacement.file().getParentFile());
             if (pendingAsset == null || !resources.asyncBeginLoad(pendingAsset)) throw new IOException("Invalid road model.");
             pendingModel = replacement;
             return true;
@@ -194,6 +197,7 @@ final class FilamentRoadScene implements RoadView.Scene, UiHelper.RendererCallba
         preloading = false;
         if (pendingAsset == null) return;
         resources.asyncCancelLoad();
+        resources.evictResourceData();
         assets.destroyAsset(pendingAsset);
         pendingAsset = null;
         pendingModel = null;
@@ -203,8 +207,8 @@ final class FilamentRoadScene implements RoadView.Scene, UiHelper.RendererCallba
         if (pendingAsset == null || (preloading && loadStarted == 0)) return;
         resources.asyncUpdateLoad();
         if (resources.asyncGetLoadProgress() < 1) return;
-        if (loadStarted != 0 && pendingModel.asset() != null && pendingModel.asset().startsWith("werne/")) {
-            Log.i("StudioRide", pendingModel.asset() + " loadedMs=" + (android.os.SystemClock.elapsedRealtime()-loadStarted));
+        if (loadStarted != 0 && studioSection(pendingModel) != null) {
+            Log.i("StudioRide", studioSection(pendingModel) + " loadedMs=" + (android.os.SystemClock.elapsedRealtime()-loadStarted));
             loadStarted = 0;
         }
         if (preloading) return;
@@ -220,6 +224,7 @@ final class FilamentRoadScene implements RoadView.Scene, UiHelper.RendererCallba
         pendingModel = null;
         scene.addEntities(model.getEntities());
         model.releaseSourceData();
+        resources.evictResourceData();
         track = new RoadView.Track(route, roadModel);
         rebuildMarkers();
         updateCameraProjection();
@@ -280,11 +285,20 @@ final class FilamentRoadScene implements RoadView.Scene, UiHelper.RendererCallba
         }
     }
 
+    /** Sections of a Studio world share geometry and textures stored next to them. */
+    private void addSharedFiles(FilamentAsset asset, File folder) throws IOException {
+        for (String uri : asset.getResourceUris()) resources.addResourceData(uri, map(new File(folder, uri)));
+    }
+
+    private static ByteBuffer map(File file) throws IOException {
+        try (var channel = FileChannel.open(file.toPath(), StandardOpenOption.READ)) {
+            return channel.map(FileChannel.MapMode.READ_ONLY, 0, channel.size());
+        }
+    }
+
     private static ByteBuffer modelData(Context context, RoadView.Model roadModel) throws IOException {
         if (roadModel.file() != null) {
-            try (var channel = FileChannel.open(roadModel.file().toPath(), StandardOpenOption.READ)) {
-                return channel.map(FileChannel.MapMode.READ_ONLY, 0, channel.size());
-            }
+            return map(roadModel.file());
         }
         try (var file = context.getAssets().openFd(roadModel.asset()); var input = file.createInputStream()) {
             return input.getChannel().map(FileChannel.MapMode.READ_ONLY, file.getStartOffset(), file.getLength());
@@ -329,8 +343,8 @@ final class FilamentRoadScene implements RoadView.Scene, UiHelper.RendererCallba
         renderer.render(view);
         renderer.endFrame();
         stalledAt = 0;
-        if (roadModel.asset() != null && roadModel.asset().startsWith("werne/")) {
-            if (modelChanged) Log.i("StudioRide", "visible " + roadModel.asset() + " at " + meters);
+        if (studioSection(roadModel) != null) {
+            if (modelChanged) Log.i("StudioRide", "visible " + studioSection(roadModel) + " at " + meters);
             if (modelChanged || meters == renderedMeters || frameTime-lastFrameAt > 500_000_000L) {
                 sampleStart = frameTime;
                 sampleFrames = 0;
@@ -467,8 +481,27 @@ final class FilamentRoadScene implements RoadView.Scene, UiHelper.RendererCallba
         renderedMeters = Double.NaN;
     }
 
+    private void buildSun(float shadowFar) {
+        sunShadowFar = shadowFar;
+        var shadows = new LightManager.ShadowOptions();
+        shadows.shadowFar = shadowFar;
+        if (shadowFar > 0) shadows.mapSize = 2048;
+        // Replaces an existing light of the entity.
+        new LightManager.Builder(LightManager.Type.DIRECTIONAL).color(1, .94f, .84f)
+            .intensity(62_000).direction(-0.49f, -0.75f, -0.44f).castShadows(true).shadowOptions(shadows).build(engine, sun);
+    }
+
+    /** Name of a Studio section, or null for other road models. */
+    private static String studioSection(RoadView.Model model) {
+        if (model.file() != null) return model.file().getName().endsWith(".gltf") ? model.file().getName() : null;
+        return model.asset().startsWith("werne/") ? model.asset() : null;
+    }
+
     private void updateCameraProjection() {
         if (roadModel != null && aspectRatio > 0) {
+            // Keep the shadow map for the surroundings of the rider. Zero follows the view distance.
+            float shadowFar = studioSection(roadModel) != null ? SHADOW_DISTANCE : 0;
+            if (shadowFar != sunShadowFar) buildSun(shadowFar);
             camera.setProjection(64, aspectRatio, 0.12, roadModel.viewDistance(), Camera.Fov.VERTICAL);
         }
     }
