@@ -16,7 +16,8 @@ public final class RideChecks {
             throw new AssertionError("unexpected release tag");
         } catch (IllegalArgumentException expected) { }
         checkWorkouts();
-        checkWorkoutCircuit();
+        checkWorkoutCircuit("silbersee", 1_065);
+        checkWorkoutCircuit("costa-serena", 2_377);
         var coast = new Coastline();
         coast.add(0, -50, 0, 50);
         require(coast.sea(-5, 0) && !coast.sea(5, 0), "directed north-south coastline");
@@ -445,12 +446,12 @@ public final class RideChecks {
         System.out.println("GPX, Anstiege, Segmente, Fahrphysik, Fahrtvergleich, Pulsbereiche, Leistungszonen, Workouts und BLE-Pakete geprüft.");
     }
 
-    private static void checkWorkoutCircuit() throws java.io.IOException {
-        var path = java.nio.file.Path.of("app/src/main/assets/workout-silbersee/track.bin");
+    private static void checkWorkoutCircuit(String folder, double expectedLength) throws Exception {
+        var path = java.nio.file.Path.of("app/src/main/assets/workout-" + folder + "/track.bin");
         try (var input = new java.io.DataInputStream(java.nio.file.Files.newInputStream(path))) {
             double length = input.readDouble();
             int samples = input.readInt();
-            require(length > 1_000 && length < 1_200 && samples > 400, "Silbersee lap length");
+            require(Math.abs(length - expectedLength) < 1 && samples > 400, folder + " lap length");
             double[] x = new double[samples], z = new double[samples];
             double measuredLength = 0;
             for (int i = 0; i < samples; i++) {
@@ -458,18 +459,18 @@ public final class RideChecks {
                 z[i] = input.readFloat();
                 if (i > 0) {
                     double step = Math.hypot(x[i] - x[i-1], z[i] - z[i-1]);
-                    require(step > 1 && step < 2, "Silbersee uniform camera path");
+                    require(step > 1 && step < 2, folder + " uniform camera path");
                     measuredLength += step;
                 }
             }
-            require(x[0] == x[samples-1] && z[0] == z[samples-1], "Silbersee closed geometry");
-            require(Math.abs(length - measuredLength) < 1, "Silbersee geometry matches the riding distance");
+            require(x[0] == x[samples-1] && z[0] == z[samples-1], folder + " closed geometry");
+            require(Math.abs(length - measuredLength) < 1, folder + " geometry matches the riding distance");
             double incoming = Math.atan2(x[0] - x[samples-2], z[0] - z[samples-2]);
             double outgoing = Math.atan2(x[1] - x[0], z[1] - z[0]);
-            require(Math.cos(incoming - outgoing) > .999, "Silbersee seam heading is continuous");
+            require(Math.cos(incoming - outgoing) > .999, folder + " seam heading is continuous");
             require(Workout.lapPosition(length, length) == 0
                 && Math.abs(Workout.lapPosition(3 * length + 8, length) - 8) < .001
-                && Workout.lapPosition(-2, length) == length - 2, "Silbersee wraps both camera look directions");
+                && Workout.lapPosition(-2, length) == length - 2, folder + " wraps both camera look directions");
         }
     }
 

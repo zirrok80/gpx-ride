@@ -5,13 +5,28 @@ import android.content.res.AssetManager;
 import java.io.DataInputStream;
 import java.io.IOException;
 
-final class WorkoutWorld {
-    static final String NAME = "Silbersee";
-    private static final String FOLDER = "workout-silbersee/";
+enum WorkoutWorld {
+    SILBERSEE("Silbersee", "workout-silbersee/", 1_065, "Ruhige Runde am Bergsee mit Wald und Gipfelblick"),
+    COSTA_SERENA("Costa Serena", "workout-costa-serena/", 2_377,
+        "Mittelmeerküste mit Hafenpromenade, Strand, Leuchtturm und Olivenhainen");
 
-    static RoadView.Model load(AssetManager assets) throws IOException {
-        try (var model = assets.openFd(FOLDER + "model.glb");
-             var input = new DataInputStream(assets.open(FOLDER + "track.bin"))) {
+    static final WorkoutWorld DEFAULT = SILBERSEE;
+    final String title, description;
+    final int meters;
+    private final String folder;
+
+    WorkoutWorld(String title, String folder, int meters, String description) {
+        this.title = title;
+        this.folder = folder;
+        this.meters = meters;
+        this.description = description;
+    }
+
+    String preview() { return folder + "preview.jpg"; }
+
+    RoadView.Model load(AssetManager assets) throws IOException {
+        try (var model = assets.openFd(folder + "model.glb");
+             var input = new DataInputStream(assets.open(folder + "track.bin"))) {
             double length = input.readDouble();
             int samples = input.readInt();
             if (model.getLength() < 28 || !Double.isFinite(length) || length < 100 || samples < 3 || samples > 5_000) {
@@ -31,9 +46,7 @@ final class WorkoutWorld {
             if (track[0] != track[track.length - stride] || track[2] != track[track.length - stride + 2]) {
                 throw new IOException("Workout circuit must be closed.");
             }
-            return new RoadView.Model(FOLDER + "model.glb", null, 0, 0, 0, length, track, 2_500, true);
+            return new RoadView.Model(folder + "model.glb", null, 0, 0, 0, length, track, 2_500, true);
         }
     }
-
-    private WorkoutWorld() {}
 }

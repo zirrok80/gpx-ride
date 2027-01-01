@@ -122,11 +122,12 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
     private LinearLayout statisticsPage, statisticsContent;
     private LinearLayout savedRidesPage, savedRidesList;
     private LinearLayout rideChoicePage, workoutListPage, workoutCategoryPage, workoutCategoryContent,
-        workoutPreviewPage, workoutPreviewContent, workoutPreviewActions;
+        workoutPreviewPage, workoutPreviewContent, workoutPreviewActions,
+        workoutWorldPage, workoutWorldContent, workoutWorldActions;
     private TextView workoutCategoryHeading;
     private LinearLayout workoutPanel, workoutDashboard;
     private LinearLayout workoutIntervalCard, workoutCircuitCard, workoutFloatActions, workoutHudFocus, workoutHudBottom;
-    private ScrollView workoutListScroll, workoutCategoryScroll, workoutPreviewScroll, workoutRideScroll;
+    private ScrollView workoutListScroll, workoutCategoryScroll, workoutPreviewScroll, workoutWorldScroll, workoutRideScroll;
     private TextView workoutBlock, workoutCountdown, workoutTotalRemaining, workoutNext, workoutHint, workoutStatus, workoutProgress;
     private TextView workoutTarget, workoutPower, workoutCadence, workoutHeartRate, workoutSceneLoading, workoutWorldName;
     private TextView workoutHudBlock, workoutHudClock, workoutHudTotalRemaining, workoutHudTarget, workoutHudPower, workoutHudCadence;
@@ -136,6 +137,7 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
     private FrameLayout workoutWorldView, workoutOverlay;
     private RoadView workoutRoad;
     private RoadView.Model workoutModel;
+    private WorkoutWorld workoutWorld = WorkoutWorld.DEFAULT;
     private boolean workout3d;
     private double workoutPreviewMeters;
     private WorkoutProfile workoutProfile, workoutHudProfile;
@@ -340,6 +342,7 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         root.addView(rideChoicePage, new FrameLayout.LayoutParams(-1, -1));
         root.addView(workoutListPage, new FrameLayout.LayoutParams(-1, -1));
         root.addView(workoutPreviewPage, new FrameLayout.LayoutParams(-1, -1));
+        root.addView(workoutWorldPage, new FrameLayout.LayoutParams(-1, -1));
         root.addView(workoutCategoryPage, new FrameLayout.LayoutParams(-1, -1));
         createWorkoutPanel();
         createResultPage();
@@ -965,6 +968,8 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         workoutCategoryScroll.setPadding(settingsMargin, 0, settingsMargin, dp(8));
         workoutPreviewScroll.setPadding(settingsMargin, 0, settingsMargin, dp(8));
         workoutPreviewActions.setPadding(settingsMargin, dp(6), settingsMargin, dp(4));
+        workoutWorldScroll.setPadding(settingsMargin, 0, settingsMargin, dp(8));
+        workoutWorldActions.setPadding(settingsMargin, dp(6), settingsMargin, dp(4));
         sizeWorkoutDashboard();
         int actionsPadding = Math.max(settingsMargin, dp(12));
         libraryActions.setPadding(actionsPadding, dp(10), actionsPadding, dp(14));
@@ -1306,6 +1311,13 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         workoutPreviewScroll.addView(workoutPreviewContent);
         workoutPreviewActions = row();
         workoutPreviewPage.addView(workoutPreviewActions, top(-1, -2, 0));
+
+        workoutWorldPage = createSubpage("Strecke wählen", "Zurück zum Workout");
+        workoutWorldScroll = subpageScroll(workoutWorldPage);
+        workoutWorldContent = column();
+        workoutWorldScroll.addView(workoutWorldContent);
+        workoutWorldActions = row();
+        workoutWorldPage.addView(workoutWorldActions, top(-1, -2, 0));
     }
 
     private void showWorkoutPlans(String title, List<Workout.Plan> plans, boolean showCategory) {
@@ -1370,24 +1382,82 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         refreshTargets.run();
         workoutPreviewActions.addView(button("Gespeicherte Einheiten", false, v -> showSavedRides(plan)),
             new LinearLayout.LayoutParams(0, dp(48), 1));
-        Button open = button("Workout öffnen", true, v -> {
+        Button next = button("Strecke wählen", true, v -> {
             int value = positiveNumber(ftp);
             if (value == 0) {
                 ftp.setError("Gib deine FTP in Watt ein.");
                 ftp.requestFocus();
-            } else if (!importing) {
-                hideKeyboard();
-                pauseRide();
-                resolveRideBefore(() -> openWorkout(plan, value));
             } else {
-                toast("Die Strecke wird noch geladen.");
+                hideKeyboard();
+                showWorkoutWorlds(plan, value);
             }
         });
-        var openSize = new LinearLayout.LayoutParams(0, dp(48), 1);
-        openSize.setMarginStart(dp(8));
-        workoutPreviewActions.addView(open, openSize);
+        var nextSize = new LinearLayout.LayoutParams(0, dp(48), 1);
+        nextSize.setMarginStart(dp(8));
+        workoutPreviewActions.addView(next, nextSize);
         showSubpage(workoutPreviewPage);
         workoutPreviewScroll.scrollTo(0, 0);
+    }
+
+    private void showWorkoutWorlds(Workout.Plan plan, int ftp) {
+        workoutWorldContent.removeAllViews();
+        workoutWorldActions.removeAllViews();
+        workoutWorldContent.addView(text(workoutName(plan), 14, DIM, false), top(-1, -2, 8));
+        var selected = new WorkoutWorld[] { WorkoutWorld.DEFAULT };
+        List<Runnable> refresh = new ArrayList<>();
+        for (WorkoutWorld world : WorkoutWorld.values()) {
+            LinearLayout card = settingsSurface(workoutWorldContent, 10);
+            card.setPadding(0, 0, 0, 0);
+            card.setClipToOutline(true);
+            try (var input = getAssets().open(world.preview())) {
+                var picture = new android.widget.ImageView(this);
+                picture.setImageBitmap(android.graphics.BitmapFactory.decodeStream(input));
+                picture.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
+                picture.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+                card.addView(picture, top(-1, dp(150), 0));
+            } catch (IOException error) {
+                android.util.Log.w("GPXRide", "Could not open the workout world preview", error);
+            }
+            LinearLayout line = row();
+            line.setGravity(Gravity.CENTER_VERTICAL);
+            line.setPadding(dp(14), dp(10), dp(14), dp(12));
+            LinearLayout labels = column();
+            labels.addView(text(world.title, 18, INK, true));
+            String detail = format("%.1f km pro Runde · flach", world.meters / 1_000.0);
+            labels.addView(text(detail, 13, ACCENT, false), top(-1, -2, 2));
+            labels.addView(text(world.description, 13, DIM, false), top(-1, -2, 2));
+            line.addView(labels, weight(1));
+            RadioButton choice = new RadioButton(this);
+            choice.setClickable(false);
+            choice.setFocusable(false);
+            choice.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            line.addView(choice);
+            card.addView(line, top(-1, -2, 0));
+            card.setFocusable(true);
+            card.setContentDescription(world.title + ", " + detail + ", " + world.description);
+            refresh.add(() -> {
+                boolean active = selected[0] == world;
+                choice.setChecked(active);
+                card.setSelected(active);
+                card.setForeground(new RippleDrawable(ColorStateList.valueOf(0x33ffffff),
+                    shape(0, 16, active ? ACCENT : OUTLINE), shape(INK, 16, 0)));
+            });
+            card.setOnClickListener(v -> {
+                selected[0] = world;
+                refresh.forEach(Runnable::run);
+            });
+        }
+        refresh.forEach(Runnable::run);
+        workoutWorldActions.addView(button("Workout öffnen", true, v -> {
+            if (importing) {
+                toast("Die Strecke wird noch geladen.");
+                return;
+            }
+            pauseRide();
+            resolveRideBefore(() -> openWorkout(plan, ftp, selected[0]));
+        }), new LinearLayout.LayoutParams(0, dp(48), 1));
+        showSubpage(workoutWorldPage);
+        workoutWorldScroll.scrollTo(0, 0);
     }
 
     private static String workoutName(Workout.Plan plan) {
@@ -1421,7 +1491,7 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         });
         workoutRoad = new RoadView(this, this::refreshWorkoutWorld);
         workoutWorldView.addView(workoutRoad, new FrameLayout.LayoutParams(-1, -1));
-        workoutWorldName = text(WorkoutWorld.NAME, 13, INK, true);
+        workoutWorldName = text(workoutWorld.title, 13, INK, true);
         workoutWorldName.setPadding(dp(9), dp(5), dp(9), dp(5));
         workoutWorldName.setBackground(shape(HUD_BACKGROUND, 8, 0));
         var worldLabelSize = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.START);
@@ -1583,19 +1653,22 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
     // the blocks then still show which zone each step sits in.
     private static final int PREVIEW_FTP = 200;
 
-    private void openWorkout(Workout.Plan plan, int ftp) {
+    private void openWorkout(Workout.Plan plan, int ftp, WorkoutWorld world) {
         if (workout == null) road.releaseRenderer();
         resetRide();
         workout = new Workout.Session(plan, ftp);
         workoutProfile.show(plan, null, workoutZones(ftp));
         workoutHudProfile.show(plan, null, workoutZones(ftp));
-        if (workoutModel == null) {
+        if (workoutModel == null || workoutWorld != world) {
+            workoutWorld = world;
+            workoutModel = null;
+            workoutRoad.circuit(null);
             try {
-                workoutModel = WorkoutWorld.load(getAssets());
-                workoutCircuit.course(workoutModel);
+                workoutModel = world.load(getAssets());
             } catch (IOException error) {
                 android.util.Log.w("GPXRide", "Could not open the workout world", error);
             }
+            workoutCircuit.course(workoutModel);
         }
         if (workoutModel != null && !workoutRoad.available()) workoutRoad.circuit(workoutModel);
         workout3d = workoutModel != null && workoutRoad.available();
@@ -2956,6 +3029,10 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
             refreshSettingsDevices();
             return;
         }
+        if (visibleSubpage == workoutWorldPage) {
+            showSubpage(workoutPreviewPage);
+            return;
+        }
         if (visibleSubpage == workoutPreviewPage) {
             showSubpage(workoutCategoryPage);
             return;
@@ -3865,7 +3942,7 @@ public final class MainActivity extends Activity implements BikeBluetooth.Listen
         workoutRoad.progress(distance + workoutPreviewMeters, running);
         if (workoutModel != null) {
             int lap = 1 + (int) ((distance + workoutPreviewMeters) / workoutModel.end());
-            String label = format("%s · Runde %d", WorkoutWorld.NAME, lap);
+            String label = format("%s · Runde %d", workoutWorld.title, lap);
             if (!label.contentEquals(workoutWorldName.getText())) workoutWorldName.setText(label);
             String lapLabel = format("Runde %d", lap);
             if (!lapLabel.contentEquals(workoutHudLap.getText())) workoutHudLap.setText(lapLabel);

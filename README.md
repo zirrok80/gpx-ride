@@ -99,7 +99,12 @@ Unter **Fahrt wählen → Workout** findest du sechs Kategorien mit eigenen Symb
 
 Leistungsrampen werden in GPX Ride als gleichmäßige Abschnitte mit mittlerem Wattziel gefahren. Trittfrequenzangaben im Ablauf sind Hinweise.
 
-Mit **Workout öffnen** bereitest du die Einheit vor. Die mitgelieferte **Silbersee-Runde** führt auf 1,07 km Asphalt am Bergsee entlang. Die Strecke bleibt eben, und nach jeder Runde geht es durchgehend weiter. Das 3D-Modell ist offline verfügbar. Über **2D** und **3D** wechselst du jederzeit die Ansicht. Die App merkt sich die Auswahl je Fahrerprofil.
+Tippe in der Vorschau auf **Strecke wählen**, such dir eine Runde aus und bereite die Einheit mit **Workout öffnen** vor. Vorausgewählt ist immer der Silbersee.
+
+- **Silbersee** führt auf 1,07 km Asphalt am Bergsee entlang.
+- **Costa Serena** ist eine fiktive Mittelmeerküste mit 2,38 km pro Runde. Sie führt über Hafenpromenade, Wachturm, Strand, Leuchtturm und Steinbrücke und zurück durch Zypressen, Olivenhaine und ein Dorf.
+
+Beide Strecken sind eben, und nach jeder Runde geht es durchgehend weiter. Die 3D-Modelle sind offline verfügbar. Über **2D** und **3D** wechselst du jederzeit die Ansicht. Die App merkt sich die Auswahl je Fahrerprofil.
 
 Zielwatt, aktuelle Watt und die Restzeit des laufenden Intervalls stehen groß nebeneinander. Im Querformat öffnet das Symbol mit den vier Ecken die 3D-Welt im Vollbild. Dort stehen diese drei Werte mittig über der Strecke. Die Restzeit des gesamten Workouts, Trittfrequenz und Puls findest du oben. Unten zeigt das Balkenprofil die Wattvorgaben mit dem aktiven Abschnitt und der aktuellen Position im Workout. Über das Eckensymbol oder die Zurück-Geste kehrst du zur geteilten Ansicht zurück. Der Puls erscheint auch in der geteilten Ansicht, sobald der Pulsmesser Daten liefert.
 
@@ -108,6 +113,8 @@ Die Zeit steuert die Blockwechsel, und du fährst im manuellen Modus mit der Lei
 Im Ergebnis stehen Soll- und Ist-Leistung pro Abschnitt und die gemessene Zeit im Zielbereich. Du kannst auch eine vorzeitig beendete Einheit speichern. Über **Gespeicherte Einheiten** auf der Workout-Vorschau öffnest du die früheren Ergebnisse dieses Fahrerprofils.
 
 ## Entwickeln und prüfen
+
+Die Workout-Strecken entstehen mit Python 3.12 ohne Zusatzpakete über `python tools/build-silbersee.py` und `python tools/build-costa-serena.py`. Gemeinsame Geometrie und GLB-Export liegen in `tools/workout_world.py`. Die Skripte schreiben `model.glb` und `track.bin`. Das Vorschaubild `preview.jpg` ist ein Ausschnitt aus der Fahransicht.
 
 Die [Projektübergabe für weitere Chats](AGENTS.md) fasst Code-Einstieg, Release-Ablauf und offene Hardwaretests zusammen.
 
